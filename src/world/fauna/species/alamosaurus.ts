@@ -20,12 +20,13 @@
 // Colour: grey-brown, darker along the back with large soft blotches, a pale belly, and a lighter, mottled neck
 // with faint skin-fold rings (the neck is the read at range). Linear albedo 0.03-0.15.
 //
-// LODs: lod0 ~3360 tris, lod1 ~460, lod2 ~80 (one loft along the whole spine with a triangular section, so the
+// LODs: lod0 ~3490 tris, lod1 ~500, lod2 ~80 (lod0 and lod1 watertight: the snout and tail tips and the soles are capped) (one loft along the whole spine with a triangular section, so the
 // neck and tail survive as tapered prisms, plus four two-row legs; still animated).
 
 import * as THREE from 'three';
 import { BONE, type CreatureMeshSet, type SpeciesRender } from '../types';
 import {
+  capSweep,
   chainWeight,
   clampAlbedo,
   identityFold,
@@ -43,6 +44,7 @@ import {
   SUB_HIND,
   tubeSpec,
   type BuiltLod,
+  type CappedSpec,
   type Joint,
   type RGB,
   type Vec3,
@@ -51,7 +53,7 @@ import {
 export const ALAMOSAURUS_LENGTH_M = 26;
 
 // Spine (section centre line), x forward, y up. Tail tip (-12.5) to snout (13.5) = 26 m.
-const SPINE: Vec3[] = [
+export const SPINE: Vec3[] = [
   [-12.5, 1.5, 0],
   [-10.5, 2.1, 0],
   [-8.0, 2.9, 0],
@@ -72,7 +74,7 @@ const SPINE: Vec3[] = [
 ];
 
 // Section by station x: halfWidth, halfTop, halfBottom, superellipse exponent.
-const SECTION = new Profile([
+export const SECTION = new Profile([
   [-12.5, 0.03, 0.03, 0.03, 2.0],
   [-11.0, 0.11, 0.14, 0.13, 2.0],
   [-8.0, 0.25, 0.33, 0.3, 2.1],
@@ -94,12 +96,12 @@ const SECTION = new Profile([
 ]);
 
 // Joints along the spine (station x): child bone, blend half-width. Each joint's previous bone is its pivot parent.
-const SPINE_JOINTS_TAIL: Joint[] = [
+export const SPINE_JOINTS_TAIL: Joint[] = [
   { at: -2.0, bone: BONE.tail1, blend: 0.9 },
   { at: -5.5, bone: BONE.tail2, blend: 1.0 },
   { at: -8.8, bone: BONE.tail3, blend: 1.0 },
 ];
-const SPINE_JOINTS_FRONT: Joint[] = [
+export const SPINE_JOINTS_FRONT: Joint[] = [
   { at: 1.0, bone: BONE.spine1, blend: 0.8 },
   { at: 3.2, bone: BONE.spine2, blend: 0.6 },
   { at: 4.6, bone: BONE.neck1, blend: 0.5 },
@@ -113,7 +115,7 @@ export const ALAMOSAURUS_STATIONS = Object.freeze({ tail1: -2.0, tail2: -5.5, ta
 
 // Limbs (right side; the left mirrors z). Columnar: hip/shoulder -> knee/elbow -> ankle/wrist -> the pad, whose
 // last segment is vertical so the pad's bottom ring is level at y = 0 (the pose keeps it level in the stance).
-const HIND: Vec3[] = [
+export const HIND: Vec3[] = [
   [-0.6, 4.0, 0.95],
   [-0.45, 3.0, 1.0],
   [-0.3, 2.0, 1.0],
@@ -122,7 +124,7 @@ const HIND: Vec3[] = [
   [-0.45, 0.25, 1.0],
   [-0.44, 0.0, 1.0],
 ];
-const FORE: Vec3[] = [
+export const FORE: Vec3[] = [
   [3.3, 4.3, 0.9],
   [3.2, 3.4, 0.95],
   [3.05, 2.5, 0.95],
@@ -131,8 +133,28 @@ const FORE: Vec3[] = [
   [3.27, 0.25, 0.95],
   [3.28, 0.0, 0.95],
 ];
-const HIND_PAD = 0.36;
-const FORE_PAD = 0.28;
+export const HIND_PAD = 0.36;
+export const FORE_PAD = 0.28;
+
+/** Limb radii by the fraction t of the limb path (lateral, fore-aft), m: the thigh / upper arm buried in the body,
+ * the columnar shank, the pad flaring at the ground. */
+export const HIND_R = new Profile([
+  [0, 0.62, 0.7],
+  [0.2, 0.52, 0.58],
+  [0.4, 0.38, 0.42],
+  [0.6, 0.3, 0.32],
+  [0.8, 0.28, 0.3],
+  [0.92, 0.34, 0.34],
+  [1, HIND_PAD, HIND_PAD],
+]);
+export const FORE_R = new Profile([
+  [0, 0.52, 0.56],
+  [0.2, 0.42, 0.44],
+  [0.4, 0.3, 0.32],
+  [0.7, 0.23, 0.24],
+  [0.9, 0.25, 0.25],
+  [1, FORE_PAD, FORE_PAD],
+]);
 
 /** One limb's joints (right side, body xyz): the top pivot, the knee / elbow, the ankle / wrist and the pad's centre
  * on the ground. The pose's two-link IK works on top -> knee -> ankle and keeps the pad level under the ankle. */
@@ -155,7 +177,7 @@ let spinePath: RigPath | null = null;
 const spine = (): RigPath => (spinePath ??= new RigPath(SPINE));
 
 /** The spine's arc-length parameter at station x (the path is monotone in x). */
-function spineT(x: number): number {
+export function spineT(x: number): number {
   const s = spine();
   const p = new THREE.Vector3();
   let lo = 0;
@@ -168,7 +190,7 @@ function spineT(x: number): number {
   return 0.5 * (lo + hi);
 }
 /** The spine's centre-line point at station x. */
-function spineAt(x: number, out = new THREE.Vector3()): THREE.Vector3 {
+export function spineAt(x: number, out = new THREE.Vector3()): THREE.Vector3 {
   return spine().at(spineT(x), out);
 }
 
@@ -189,6 +211,47 @@ class StationPath extends RigPath {
     return super.at(this.knots[i] + (this.knots[i + 1] - this.knots[i]) * (f - i), out);
   }
 }
+/**
+ * A flat sole for a limb tube's end: one fan row to a pole on the axis just under the pad, where capSweep's dome
+ * would spend three rows (and the LOD budgets) on a surface that stands on the ground.
+ */
+function soleCap(spec: ReturnType<typeof tubeSpec>): CappedSpec {
+  const { rows, cols } = spec;
+  const ring = cols - 1;
+  const tmp = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ci = new THREE.Vector3();
+  for (let j = 0; j < ring; j++) {
+    spec.position(rows - 1, j, tmp);
+    c.add(tmp);
+    spec.position(rows - 2, j, tmp);
+    ci.add(tmp);
+  }
+  c.multiplyScalar(1 / ring);
+  ci.multiplyScalar(1 / ring);
+  const d = c.clone().sub(ci).normalize();
+  let r = 0;
+  for (let j = 0; j < ring; j++) {
+    spec.position(rows - 1, j, tmp);
+    r += tmp.distanceTo(c);
+  }
+  const pole = c.clone().addScaledVector(d, 0.04 * (r / ring));
+  return {
+    rows: rows + 1,
+    cols,
+    wrap: spec.wrap,
+    flip: spec.flip,
+    position: (i, j, out) => {
+      if (i < rows) spec.position(i, j, out);
+      else out.copy(pole);
+    },
+    rowU: (i) => Math.min(1, i / (rows - 1)),
+    normalAt: (i, n) => {
+      if (i === rows) n.copy(d);
+    },
+  };
+}
+
 /** LOD2's spine stations: tail3, tail2, tail1, the body, neck1, neck2, neck3, neck4 and the head. */
 const LOD2_STATIONS = [-12.5, -9.6, -6.4, -2.6, 1.6, 4.5, 7.4, 9.6, 11.6, 13.5];
 
@@ -245,13 +308,13 @@ export function alamosaurusSubJoints(): Float32Array {
 
 // Colours (linear albedo): a dark warm grey-brown. It is judged from the door window at ~700 m, where the trio
 // lies against sunlit olive-brown floodplain under haze: a darker silhouette than the ground is the read.
-const BACK: RGB = [0.05, 0.043, 0.034];
-const BLOTCH: RGB = [0.028, 0.025, 0.021];
-const BELLY: RGB = [0.19, 0.17, 0.13];
-const NECK: RGB = [0.09, 0.08, 0.065];
-const PAD: RGB = [0.04, 0.036, 0.032];
+export const BACK: RGB = [0.05, 0.043, 0.034];
+export const BLOTCH: RGB = [0.028, 0.025, 0.021];
+export const BELLY: RGB = [0.19, 0.17, 0.13];
+export const NECK: RGB = [0.09, 0.08, 0.065];
+export const PAD: RGB = [0.04, 0.036, 0.032];
 
-function bodyColour(p: THREE.Vector3, n: THREE.Vector3, station: number, sectionBottom: number, spineY: number): RGB {
+export function bodyColour(p: THREE.Vector3, n: THREE.Vector3, station: number, sectionBottom: number, spineY: number): RGB {
   // Countershading: pale where the surface faces down and below the flank midline.
   const below = smoothstep(0.1, -0.7, (p.y - spineY) / Math.max(0.1, sectionBottom));
   const down = smoothstep(0.2, -0.6, n.y);
@@ -284,7 +347,7 @@ interface LodSpec {
 
 const LODS: readonly LodSpec[] = [
   { rows: 80, cols: 16, legRows: 14, legCols: 8 },
-  { rows: 24, cols: 8, legRows: 4, legCols: 4 },
+  { rows: 22, cols: 8, legRows: 4, legCols: 4 },
   { rows: LOD2_STATIONS.length, cols: 3, legRows: 2, legCols: 3 },
 ];
 
@@ -296,9 +359,11 @@ export function buildAlamosaurus(lod: 0 | 1 | 2): BuiltLod {
   const tmp = new THREE.Vector3();
   // LOD2's triangle is a little fatter, so the prism keeps the body's mass at range.
   const k = lod === 2 ? 1.2 : 1;
+  // Watertight ends (capSweep) on every tier but the far one (seen only from kilometres; 90-triangle budget).
+  const cap = (g: ReturnType<typeof loftSpec>): ReturnType<typeof loftSpec> => (lod === 2 ? g : capSweep(g));
 
   mesh.add(
-    loftSpec(path, (p) => [SECTION.at(p.x, 1) * k, SECTION.at(p.x, 2) * k, SECTION.at(p.x, 3) * k, SECTION.at(p.x, 4)], L.rows, L.cols),
+    cap(loftSpec(path, (p) => [SECTION.at(p.x, 1) * k, SECTION.at(p.x, 2) * k, SECTION.at(p.x, 3) * k, SECTION.at(p.x, 4)], L.rows, L.cols)),
     (info, out) => {
       // The station is the row's spine point (not the vertex x: on the raised neck the two differ).
       const c0 = path.at(info.u, tmp);
@@ -318,26 +383,11 @@ export function buildAlamosaurus(lod: 0 | 1 | 2): BuiltLod {
   const limb = (pts: Vec3[], side: number, bone: number, hind: boolean): void => {
     const lp = new RigPath(pts.map((p) => mirror(p, side)));
     const len = lp.length;
-    const r = hind
-      ? new Profile([
-          [0, 0.62, 0.7],
-          [0.2, 0.52, 0.58],
-          [0.4, 0.38, 0.42],
-          [0.6, 0.3, 0.32],
-          [0.8, 0.28, 0.3],
-          [0.92, 0.34, 0.34],
-          [1, HIND_PAD, HIND_PAD],
-        ])
-      : new Profile([
-          [0, 0.52, 0.56],
-          [0.2, 0.42, 0.44],
-          [0.4, 0.3, 0.32],
-          [0.7, 0.23, 0.24],
-          [0.9, 0.25, 0.25],
-          [1, FORE_PAD, FORE_PAD],
-        ]);
+    const r = hind ? HIND_R : FORE_R;
     const kk = lod === 2 ? 0.9 : 1;
-    mesh.add(tubeSpec(lp, (t) => [r.at(t, 1) * kk, r.at(t, 2) * kk], L.legRows, L.legCols), (info, out) => {
+    // The pad's sole is capped flat (it stands on the ground); the top end is buried in the body.
+    const tube = tubeSpec(lp, (t) => [r.at(t, 1) * kk, r.at(t, 2) * kk], L.legRows, L.legCols);
+    mesh.add(lod === 2 ? tube : soleCap(tube), (info, out) => {
       const s = info.u * len;
       out.bone = bone;
       // The top of the limb is buried in the body: blend into the parent so the skin stretches.
@@ -376,4 +426,4 @@ export const ALAMOSAURUS_RENDER: SpeciesRender = Object.freeze({ rig: 'sauropod'
  * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other
  * end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
  */
-export const ALAMOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([] as Vec3[]);
+export const ALAMOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([HIND[0], FORE[0]] as Vec3[]);

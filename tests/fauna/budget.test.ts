@@ -194,10 +194,10 @@ describe('fauna budget', () => {
     });
     expect(sys.root.children.length).toBe(meshes);
     expect(sys.stats.reallocs).toBe(0);
-    // Every roster species (7 in inc 2) x (3 LODs + 1 caster), and the close-up tier of those that have one (T. rex).
+    // Every roster species (7 in inc 2) x (3 LODs + 1 caster), and the close-up tier of those that have one (all 7).
     const species = [...new Set(ROSTERS.cretaceous.entries.map((e) => e.species))];
     expect(meshes).toBe(species.length * 4 + species.filter((sp) => hasHero(sp)).length);
-    expect(meshes).toBe(29);
+    expect(meshes).toBe(35);
   });
 
   it('soaks 10k frames without NaN, whatever dt it is given', () => {

@@ -302,7 +302,7 @@ export const HERO_RANGE_M = 100;
 /** The close-up tier is requested when an animal of its species first comes this near, m (built in ~3 s). */
 export const HERO_REQUEST_M = 700;
 /** Close-up instances at most per species, by quality (low: none). */
-export const HERO_MAX: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 2, ultra: 2 });
+export const HERO_MAX: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 3, ultra: 3 });
 /** Close-up instances at most across all species in one frame, by quality (a mixed herd beside the camera). */
 export const HERO_TOTAL: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 4, ultra: 6 });
 /** nearFootprint re-measures after the camera moves this far, m. */

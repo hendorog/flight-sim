@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { BONE, type CreatureMeshSet, type SpeciesRender } from '../types';
 import {
+  capSweep,
   chainWeight,
   identityFold,
   clampAlbedo,
@@ -37,7 +38,7 @@ import {
 export const EDMONTOSAURUS_LENGTH_M = 11.5;
 
 // Spine (section centre line), x forward, y up. Tail tip to bill tip = 11.5 m.
-const SPINE: Vec3[] = [
+export const SPINE: Vec3[] = [
   [-5.9, 2.05, 0],
   [-4.6, 2.45, 0],
   [-3.0, 2.8, 0],
@@ -53,7 +54,7 @@ const SPINE: Vec3[] = [
 ];
 
 // Section by station x: halfWidth, halfTop, halfBottom, superellipse exponent.
-const SECTION = new Profile([
+export const SECTION = new Profile([
   [-5.95, 0.015, 0.02, 0.02, 2.0],
   [-5.0, 0.09, 0.17, 0.14, 2.2],
   [-3.5, 0.21, 0.46, 0.34, 2.3],
@@ -74,12 +75,12 @@ const SECTION = new Profile([
 ]);
 
 // Joints along the spine (station x): child bone, blend half-width.
-const SPINE_JOINTS_TAIL: Joint[] = [
+export const SPINE_JOINTS_TAIL: Joint[] = [
   { at: -0.9, bone: BONE.tail1, blend: 0.45 },
   { at: -2.6, bone: BONE.tail2, blend: 0.5 },
   { at: -4.2, bone: BONE.tail3, blend: 0.5 },
 ];
-const SPINE_JOINTS_FRONT: Joint[] = [
+export const SPINE_JOINTS_FRONT: Joint[] = [
   { at: 1.0, bone: BONE.spine1, blend: 0.5 },
   { at: 2.3, bone: BONE.spine2, blend: 0.5 },
   { at: 3.2, bone: BONE.neck1, blend: 0.3 },
@@ -88,7 +89,7 @@ const SPINE_JOINTS_FRONT: Joint[] = [
 ];
 
 // Limbs (right side; the left mirrors z). Joint points: [top, mid knee/elbow, ankle/wrist, toe/hand].
-const HIND: Vec3[] = [
+export const HIND: Vec3[] = [
   [0.05, 2.75, 0.6],
   [0.3, 2.1, 0.66],
   [0.55, 1.45, 0.66],
@@ -97,12 +98,12 @@ const HIND: Vec3[] = [
   [0.16, 0.13, 0.62],
   [0.5, 0.07, 0.62],
 ];
-const HIND_KNEE: Vec3 = [0.55, 1.45, 0.66];
-const HIND_ANKLE: Vec3 = [-0.06, 0.48, 0.62];
+export const HIND_KNEE: Vec3 = [0.55, 1.45, 0.66];
+export const HIND_ANKLE: Vec3 = [-0.06, 0.48, 0.62];
 /** The hind foot's sole points (heel, toe) on the limb path, body xy: the material keeps the lower of the posed
  * feet on the ground with them (faunaMaterial.ts hadrosaur root offset). */
 export const EDMONTOSAURUS_HIND_SOLE: readonly [number, number, number, number] = [HIND[5][0], HIND[5][1], HIND[6][0], HIND[6][1]];
-const FORE: Vec3[] = [
+export const FORE: Vec3[] = [
   [2.6, 2.25, 0.46],
   [2.45, 1.8, 0.52],
   [2.35, 1.32, 0.53],
@@ -111,11 +112,11 @@ const FORE: Vec3[] = [
   [2.7, 0.07, 0.5],
   [2.82, 0.05, 0.5],
 ];
-const FORE_ELBOW: Vec3 = [2.35, 1.32, 0.53];
-const FORE_WRIST: Vec3 = [2.62, 0.4, 0.5];
+export const FORE_ELBOW: Vec3 = [2.35, 1.32, 0.53];
+export const FORE_WRIST: Vec3 = [2.62, 0.4, 0.5];
 
-const HIP: Vec3 = [0.05, 2.75, 0.6];
-const SHOULDER: Vec3 = [2.6, 2.25, 0.46];
+export const HIP: Vec3 = [0.05, 2.75, 0.6];
+export const SHOULDER: Vec3 = [2.6, 2.25, 0.46];
 
 const mirror = (p: Vec3, s: number): Vec3 => [p[0], p[1], p[2] * s];
 
@@ -160,13 +161,13 @@ export function edmontosaurusSubJoints(): Float32Array {
 
 // Colours (linear albedo). Judged in the sim (blue sky light, the real post pipeline): a near-grey palette reads
 // as plain grey there, so the back is a warm olive-brown with strong dark bands.
-const BACK: RGB = [0.085, 0.066, 0.038];
-const BAND: RGB = [0.03, 0.025, 0.018];
-const BELLY: RGB = [0.16, 0.142, 0.105];
-const BILL: RGB = [0.035, 0.032, 0.028];
-const HOOF: RGB = [0.04, 0.036, 0.032];
+export const BACK: RGB = [0.085, 0.066, 0.038];
+export const BAND: RGB = [0.03, 0.025, 0.018];
+export const BELLY: RGB = [0.16, 0.142, 0.105];
+export const BILL: RGB = [0.035, 0.032, 0.028];
+export const HOOF: RGB = [0.04, 0.036, 0.032];
 
-function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, spineY: number): RGB {
+export function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, spineY: number): RGB {
   // Countershading: pale where the surface faces down and below the flank midline.
   const below = smoothstep(0.1, -0.7, (p.y - spineY) / Math.max(0.1, sectionBottom));
   const down = smoothstep(0.2, -0.6, n.y);
@@ -188,16 +189,21 @@ export function buildEdmontosaurus(detail: number, minimal = false): BuiltLod {
   const mesh = new RigMesh();
   const spine = new RigPath(SPINE);
   const tmp = new THREE.Vector3();
+  // Watertight ends (capSweep) on every tier but the far one (seen only from kilometres; 70-triangle budget): an
+  // open bill tip showed the sky through the head close up.
+  const cap = <G extends Parameters<typeof capSweep>[0]>(g: G, ends?: { start?: boolean; end?: boolean }, depth?: number) => (minimal ? g : capSweep(g, ends, depth));
 
   // Body loft: rows along the spine, cols around. Rows denser toward the head (the path is arc-length).
-  const rows = minimal ? 6 : res(56, detail, 8);
+  const rows = minimal ? 6 : res(52, detail, 8);
   const cols = minimal ? 4 : res(16, detail, 6);
   mesh.add(
-    loftSpec(
-      spine,
-      (p) => [SECTION.at(p.x, 1), SECTION.at(p.x, 2), SECTION.at(p.x, 3), SECTION.at(p.x, 4)],
-      rows,
-      cols,
+    cap(
+      loftSpec(
+        spine,
+        (p) => [SECTION.at(p.x, 1), SECTION.at(p.x, 2), SECTION.at(p.x, 3), SECTION.at(p.x, 4)],
+        rows,
+        cols,
+      ),
     ),
     (info, out) => {
       const x = info.p.x;
@@ -245,7 +251,8 @@ export function buildEdmontosaurus(detail: number, minimal = false): BuiltLod {
     const lr = minimal ? 2 : res(hind ? 14 : 12, detail, 3);
     const lc = minimal ? 3 : res(hind ? 8 : 7, detail, 3);
     const k = minimal ? 0.8 : 1;
-    mesh.add(tubeSpec(path, (t) => [r.at(t, 1) * k, r.at(t, 2) * k], lr, lc), (info, out) => {
+    // The sole's cap is nearly flat: a dome would push the stance foot below the ground (tests/fauna/pose.test.ts).
+    mesh.add(cap(tubeSpec(path, (t) => [r.at(t, 1) * k, r.at(t, 2) * k], lr, lc), { end: true }, 0.15), (info, out) => {
       const s = info.u * L;
       out.bone = bone;
       // The top of the limb is buried in the body: blend into the parent so the skin stretches.
@@ -297,4 +304,4 @@ export const EDMONTOSAURUS_RENDER: SpeciesRender = Object.freeze({ rig: 'hadrosa
  * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other
  * end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
  */
-export const EDMONTOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([] as Vec3[]);
+export const EDMONTOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([HIP, SHOULDER] as Vec3[]);

@@ -178,9 +178,11 @@ export class Sculpt {
     let best = 1e9;
     let tag = 0;
     for (const p of this.prims) {
+      // The box is a lower bound on a primitive's distance only outside it (lb > 0); inside, the primitive may be the
+      // nearer surface whatever d is.
       if (p.op === 'add') {
         const lb = boxDist(x, y, z, p.lo, p.hi);
-        if (lb > d + p.k) continue;
+        if (lb > 0 && lb > d + p.k) continue;
         const v = p.d(x, y, z);
         if (v < best) {
           best = v;
@@ -189,7 +191,7 @@ export class Sculpt {
         d = d >= 1e8 ? v : smin(d, v, p.k);
       } else {
         const lb = boxDist(x, y, z, p.lo, p.hi);
-        if (lb > -d + p.k) continue;
+        if (lb > 0 && lb > -d + p.k) continue;
         d = smax(d, -p.d(x, y, z), p.k);
       }
     }

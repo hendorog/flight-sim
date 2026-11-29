@@ -51,7 +51,7 @@ const g = (p: Vec3): Vec3 => [p[0], p[1] - G, p[2]];
 const mirror = (p: Vec3, s: number): Vec3 => [p[0], p[1], p[2] * s];
 
 // Torso into neck (ground coordinates).
-const TORSO: Vec3[] = [
+export const TORSO: Vec3[] = [
   [-0.95, 1.95, 0],
   [-0.5, 2.15, 0],
   [0.0, 2.45, 0],
@@ -61,7 +61,7 @@ const TORSO: Vec3[] = [
   [1.45, 4.2, 0],
   [1.85, 4.74, 0],
 ];
-const TORSO_SECTION = new Profile([
+export const TORSO_SECTION = new Profile([
   [-0.97, 0.02, 0.02, 0.02, 2],
   [-0.6, 0.15, 0.15, 0.16, 2],
   [-0.2, 0.28, 0.25, 0.34, 2.2],
@@ -75,14 +75,14 @@ const TORSO_SECTION = new Profile([
 ]);
 
 // Skull and beak.
-const HEAD: Vec3[] = [
+export const HEAD: Vec3[] = [
   [1.62, 4.9, 0],
   [1.95, 4.82, 0],
   [2.6, 4.42, 0],
   [3.3, 3.96, 0],
   [3.98, 3.52, 0],
 ];
-const HEAD_SECTION = new Profile([
+export const HEAD_SECTION = new Profile([
   [0, 0.05, 0.05, 0.05, 2],
   [0.06, 0.1, 0.16, 0.14, 2.2],
   [0.2, 0.1, 0.15, 0.16, 2.3],
@@ -93,14 +93,14 @@ const HEAD_SECTION = new Profile([
 ]);
 
 // Wing (right; rest = spread). Shoulder, elbow, wrist, knuckle (wing-finger joint), tip.
-const SHOULDER: Vec3 = [0.38, 2.75, 0.18];
-const ELBOW: Vec3 = [0.42, 2.78, 0.8];
-const WRIST: Vec3 = [0.52, 2.8, 2.18];
-const KNUCKLE: Vec3 = [0.45, 2.82, 3.58];
-const TIP: Vec3 = [-0.45, 2.88, AZHDARCHID_SPAN_M / 2];
-const WING: Vec3[] = [SHOULDER, ELBOW, WRIST, KNUCKLE, TIP];
+export const SHOULDER: Vec3 = [0.38, 2.75, 0.18];
+export const ELBOW: Vec3 = [0.42, 2.78, 0.8];
+export const WRIST: Vec3 = [0.52, 2.8, 2.18];
+export const KNUCKLE: Vec3 = [0.45, 2.82, 3.58];
+export const TIP: Vec3 = [-0.45, 2.88, AZHDARCHID_SPAN_M / 2];
+export const WING: Vec3[] = [SHOULDER, ELBOW, WRIST, KNUCKLE, TIP];
 // Trailing edge x (and y) by span z.
-const TRAIL = new Profile([
+export const TRAIL = new Profile([
   [0.15, -0.85, 2.62],
   [1.0, -1.08, 2.66],
   [2.2, -1.02, 2.72],
@@ -110,7 +110,7 @@ const TRAIL = new Profile([
 ]);
 
 // Hind leg (right).
-const HIND: Vec3[] = [
+export const HIND: Vec3[] = [
   [-0.45, 2.12, 0.2],
   [-0.3, 1.62, 0.25],
   [-0.2, 1.15, 0.26],
@@ -119,13 +119,13 @@ const HIND: Vec3[] = [
   [-0.38, 0.06, 0.23],
   [-0.2, 0.04, 0.23],
 ];
-const HIND_KNEE: Vec3 = [-0.2, 1.15, 0.26];
-const HIND_ANKLE: Vec3 = [-0.5, 0.22, 0.23];
+export const HIND_KNEE: Vec3 = [-0.2, 1.15, 0.26];
+export const HIND_ANKLE: Vec3 = [-0.5, 0.22, 0.23];
 
 // How far the crest plate reaches down from its top edge to the skull roof, as a fraction of its height.
-const CREST_DEPTH = new Pchip([0, 0.33, 0.66, 1], [0, 0.5, 1.0, 0.8]);
+export const CREST_DEPTH = new Pchip([0, 0.33, 0.66, 1], [0, 0.5, 1.0, 0.8]);
 
-const PIVOT = {
+export const PIVOT = {
   root: [0, 2.4, 0] as Vec3,
   spine1: [0.05, 2.5, 0] as Vec3,
   spine2: [0.32, 2.72, 0] as Vec3,

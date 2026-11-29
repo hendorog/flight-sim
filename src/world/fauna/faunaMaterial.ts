@@ -281,31 +281,46 @@ vec3 faunaCells(vec3 x) {
       }
   return vec3(sqrt(f1), sqrt(f2), id);
 }
+// One layer of skin relief at a fixed cell size (cell px wide on screen): pebbly scales (crease = false) or soft
+// creases between groups of scales (crease = true), weighted by wk. Each part fades in once it can resolve: the
+// cells' tone from 2.5-5 px, the domes' relief from 4-8 px, the seams (about a fifth of a cell) only once they are
+// wider than a pixel (7-12 px); finer, they alias into speckle. Adds to fSkinH; returns the albedo factor.
+float faunaLayer(vec3 p, float cell, float cpx, float wk, bool crease) {
+  float aT = smoothstep(2.5, 5.0, cpx) * wk;
+  if (aT <= 0.0) return 1.0;
+  float aD = smoothstep(4.0, 8.0, cpx) * wk;
+  float aE = smoothstep(7.0, 12.0, cpx) * wk;
+  if (crease) {
+    vec3 c = faunaCells(p / cell + 17.3);
+    float cr = 1.0 - smoothstep(0.0, 0.18, c.y - c.x);
+    fSkinH -= aE * cell * 0.04 * cr;
+    return (1.0 - 0.1 * cr * aE) * mix(1.0, 0.95 + 0.1 * c.z, aT);
+  }
+  vec3 c = faunaCells(p / cell);
+  float dome = 1.0 - smoothstep(0.1, 0.9, c.x);
+  float seam = 1.0 - smoothstep(0.0, 0.22, c.y - c.x);
+  fSkinH += cell * (0.12 * aD * dome - 0.05 * aE * seam);
+  return mix(1.0, 0.9 + 0.18 * c.z, aT) * (1.0 - 0.12 * aE * seam) * mix(1.0, 0.96 + 0.08 * dome, aD);
+}
 void faunaDetail(inout vec3 albedo) {
   fSkinH = 0.0;
   float size = vFaunaSkin;
   if (size < 0.0005) return;
   vec3 p = vFaunaRest;
   float px = length(fwidth(p)) + 1e-6;
-  // Each layer fades in only once its cells span several pixels.
-  float aS = smoothstep(3.0, 7.0, size / px);
-  float aF = smoothstep(3.0, 7.0, 4.0 * size / px);
+  // The cell size snaps to half-octave levels, cross-fading between neighbours: where aSkin changes across a
+  // triangle, p / size would otherwise crowd the cells into a band of speckle.
+  float L = 2.0 * log2(size);
+  float l0 = floor(L);
+  float w = smoothstep(0.35, 0.65, L - l0);
+  float s0 = exp2(0.5 * l0);
   float tone = 1.0;
-  // Pebbly scales: low domes, soft seams between them.
-  if (aS > 0.0) {
-    vec3 c = faunaCells(p / size);
-    float edge = c.y - c.x;
-    float dome = 1.0 - smoothstep(0.1, 0.9, c.x);
-    float seam = 1.0 - smoothstep(0.0, 0.22, edge);
-    fSkinH += aS * size * (0.12 * dome - 0.05 * seam);
-    tone *= mix(1.0, (0.9 + 0.18 * c.z) * (1.0 - 0.12 * seam) * (0.96 + 0.08 * dome), aS);
-  }
-  // Soft creases between groups of scales (skin folding over the muscles).
-  if (aF > 0.0) {
-    vec3 c = faunaCells(p / (4.0 * size) + 17.3);
-    float crease = 1.0 - smoothstep(0.0, 0.18, c.y - c.x);
-    fSkinH -= aF * size * 0.16 * crease;
-    tone *= mix(1.0, (1.0 - 0.1 * crease) * (0.95 + 0.1 * c.z), aF);
+  for (int k = 0; k < 2; k++) {
+    float wk = k == 0 ? 1.0 - w : w;
+    if (wk <= 0.0) continue;
+    float cell = k == 0 ? s0 : s0 * 1.41421356;
+    tone *= faunaLayer(p, cell, cell / px, wk, false);
+    tone *= faunaLayer(p, 4.0 * cell, 4.0 * cell / px, wk, true);
   }
   albedo *= tone;
 }
@@ -474,11 +489,11 @@ export function createFaunaMaterials(id: FaunaSpeciesId, set: CreatureMeshSet): 
         .replace('#include <lights_fragment_maps>', SKIN_IBL);
       if (detail)
         frag = frag
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.32, roughnessFactor, smoothstep(0.0005, 0.002, vFaunaSkin));')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.32, roughnessFactor, smoothstep(0.0002, 0.0006, vFaunaSkin));')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = faunaBumpNormal(-vViewPosition, normal, faceDirection);');
       shader.fragmentShader = frag;
     };
-    m.customProgramCacheKey = () => `fauna-v2-${rig}${detail ? '-detail-v2' : ''}`;
+    m.customProgramCacheKey = () => `fauna-v2-${rig}${detail ? '-detail-v3' : ''}`;
     return m;
   };
   const material = make(false);

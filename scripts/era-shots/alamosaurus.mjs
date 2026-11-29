@@ -10,6 +10,10 @@
 //   alamo-G1, alamo-G6   the default boot (cockpit) at FIRST_MINUTE_FRAMES' G1 and G6, labelled with the trio's
 //                        bearing / depression / distance and its MEASURED on-screen size (body length and neck
 //                        rise, px, projected through the live camera for each member)
+//   alamo-near-*         in the sim, a camera beside the nearest member of the trio (the close-up tier: waits for
+//                        its worker build, then pauses); -lod0 = the same view with the close-up switched off. The
+//                        label says which tier drew it: hind / fore foot at 3 m, legs at 6 m, the whole animal at
+//                        22 m, the head from the ground at 15 m and from a hover at 5 m, the switch at ~85 m
 
 /** Find the Alamosaurus herd slot (H, f in scope). */
 const FIND = `
@@ -77,6 +81,49 @@ const TREES = (from) => `${FIND}
   await sleep(1500);
   return { found: true, modes: H.mode[ah], blend: members().map((i) => +H.blend[i].toFixed(2)) };`;
 
+/**
+ * A camera at body coordinates `cam` looking at body coordinates `look` (x forward, y up, z right, m) of the trio's
+ * first member, once its close-up is built; `lod0` switches the close-up off (the comparison).
+ */
+const NEAR = (cam, look, lod0 = false, noCaster = false) => `${FIND}
+  const findTrio = () => {
+    for (const h of f.showcaseHerds) if (Math.hypot(H.cN[h] - A.ALAMOSAURUS_STAND.north, H.cE[h] - A.ALAMOSAURUS_STAND.east) < 400 && H.size[h] === 3) ah = h;
+    return ah >= 0;
+  };
+  await until(findTrio, 30000);
+  if (ah < 0) return { found: false, label: ' (no trio)' };
+  const i = members()[0];
+  const world = (b) => {
+    const y = H.yaw[i], s = H.scale[i];
+    return [H.mN[i] + (b[0] * Math.cos(y) - b[2] * Math.sin(y)) * s, H.mE[i] + (b[0] * Math.sin(y) + b[2] * Math.cos(y)) * s, H.mH[i] + b[1] * s];
+  };
+  const place = () => sim.setFixedCamera(world(${JSON.stringify(cam)}), world(${JSON.stringify(look)}));
+  sim.setCamera('chase');
+  place();
+  const draw = () => (f.draws || []).find((d) => d.species === 'alamosaurus');
+  const built = await until(() => draw() && draw().heroState >= 2, 40000);
+  if (${lod0}) draw().heroState = 3;
+  if (${noCaster}) draw().caster.mesh.castShadow = false;
+  await sleep(300);
+  place();
+  await sleep(300);
+  sim.pause(true);
+  place();
+  await sleep(900);
+  const d = draw();
+  const tier = d && d.hero && d.hero.count > 0 ? 'close-up' : d && d.lod[0].count > 0 ? 'LOD0' : 'other';
+  return { label: ' (' + tier + (built ? '' : ', close-up not built') + ')', tier };`;
+
+const NEAR_SHOTS = [
+  ['hind3', 'hind foot at 3 m', [0.4, 1.0, -4.0], [-0.44, 0.35, -1.0]],
+  ['fore3', 'forefoot at 3 m', [3.9, 1.0, -3.9], [3.28, 0.35, -0.95]],
+  ['legs6', 'legs at 6 m', [1.4, 1.7, -7.0], [1.4, 1.3, -1.0]],
+  ['whole22', 'the whole animal at 22 m', [1.0, 2.5, -22.0], [1.0, 4.2, 0]],
+  ['head15', 'the head from the ground at 15 m', [7.5, 1.7, -11.0], [12.8, 8.8, 0]],
+  ['head5', 'the head from a hover at 5 m', [12.2, 9.9, -4.6], [13.0, 9.6, 0]],
+  ['far85', 'at ~85 m (just inside the close-up range: the switch)', [1.0, 4.0, -85.0], [1.0, 4.5, 0]],
+];
+
 export default function shots(h) {
   return [
     {
@@ -96,5 +143,10 @@ export default function shots(h) {
     { name: 'alamo-trees-far', label: 'Alamosaurus trio from 300 m, 45 m up (far side, south-west)', page: `${h.CRET}&tod=17&ui=0`, evalJs: h.timed(TREES(225)), wait: 0 },
     { name: 'alamo-G1', label: 'Default boot G1 (cockpit)', page: h.DEFAULT_BOOT, evalJs: h.timed(AT_G(h, 'G1')), wait: 0 },
     { name: 'alamo-G6', label: 'Default boot G6 (cockpit)', page: h.DEFAULT_BOOT, evalJs: h.timed(AT_G(h, 'G6')), wait: 0 },
+    ...NEAR_SHOTS.flatMap(([id, what, cam, look]) => [
+      { name: `alamo-near-${id}`, label: `Alamosaurus ${what} in the sim, paused`, page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(cam, look)), wait: 0, timeout: 150000 },
+      { name: `alamo-near-${id}-lod0`, label: `Alamosaurus ${what}, LOD0 (comparison)`, page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(cam, look, true)), wait: 0, timeout: 150000 },
+    ]),
+    { name: 'alamo-near-head5-nocaster', label: 'Alamosaurus head at 5 m, no shadow caster (self-shadow check)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR([12.2, 9.9, -4.6], [13.0, 9.6, 0], false, true)), wait: 0, timeout: 150000 },
   ];
 }

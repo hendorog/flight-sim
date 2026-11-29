@@ -375,17 +375,18 @@ export function buildTyrannosaurusHero(k = 1): BuiltLod & { samples: number } {
         return;
       }
       let c = bodyColour(p, info.n, tag === T.skull ? 0.4 : SECTION.at(Math.max(-7.3, Math.min(5, x)), 3), sy, 1);
-      // Scale size: larger on the back and tail, finer on the belly, the face and the neck's folds.
-      out.skin = (0.009 + 0.007 * smoothstep(-0.5, 0.5, info.n.y)) * (x > 3.3 ? 0.75 : 1);
+      // Scale size: larger on the back and tail, finer on the belly and the neck's folds.
+      out.skin = 0.009 + 0.007 * smoothstep(-0.5, 0.5, info.n.y);
       if (tag === T.skull || x > 3.5) {
         const top = SKULL.at(Math.min(5.02, Math.max(3.3, x)), 1);
         const lip = SKULL.at(Math.min(5.02, Math.max(3.3, x)), 2);
-        // Rough dark skin over the bosses and the brow; lips darker along the mouth line; the palate is mouth lining.
+        // Rough dark skin over the bosses and the brow, in coarse scales (the face is seen from a few metres, where
+        // fine ones are below a pixel); lips darker along the mouth line; the palate is mouth lining.
         const brow = smoothstep(top - 0.16, top - 0.02, p.y) * smoothstep(3.7, 3.95, x) * smoothstep(4.35, 4.1, x);
         c = mixRGB(c, scaleRGB(BROW, 0.7 + 0.6 * mottle(p, 0.04, 13)), 0.8 * brow);
         const lipBand = smoothstep(lip + 0.09, lip + 0.02, p.y) * smoothstep(3.75, 3.9, x);
         c = mixRGB(c, LIP, 0.7 * lipBand);
-        out.skin = 0.008 + 0.006 * brow;
+        out.skin = 0.012 + 0.006 * brow;
         if (info.n.y < -0.55 && p.y < lip + 0.08 && Math.abs(p.z) < SKULL.at(Math.min(5.02, Math.max(3.3, x)), 3) - 0.05 && x > 3.75) {
           c = MOUTH;
           out.skin = 0;

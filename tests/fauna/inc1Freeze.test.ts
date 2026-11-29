@@ -9,6 +9,9 @@
 //     the aircraft launches, and a ridge bird.
 // Traces are quantised (1e-3 m / rad) before hashing, so they catch behaviour, not ulps.
 //
+// Re-pinned once, owner-approved (2026-11-29): the Edmontosaurus geometry hash, for the capped sweep ends that closed
+// the 31 cm hole in the tip of its snout (the close-up work); every other hash was unchanged by that recapture.
+//
 // Re-capture (only with the inc-1 code, never to make a change pass): CAPTURE_FAUNA_INC1=1 npx vitest run
 // tests/fauna/inc1Freeze.test.ts
 
