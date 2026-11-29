@@ -371,3 +371,9 @@ export function createAlamosaurus(): CreatureMeshSet {
 
 /** The animated material's view of the sauropod rig (rig 4: poses/sauropod.ts). */
 export const ALAMOSAURUS_RENDER: SpeciesRender = Object.freeze({ rig: 'sauropod', subJoints: alamosaurusSubJoints, fold: identityFold, subBlend: 0.2 });
+
+/**
+ * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other
+ * end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
+ */
+export const ALAMOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([] as Vec3[]);

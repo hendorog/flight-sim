@@ -392,3 +392,9 @@ export function createTriceratops(): CreatureMeshSet {
 
 /** The animated material's view of the ceratopsian rig (rig 3). */
 export const TRICERATOPS_RENDER: SpeciesRender = Object.freeze({ rig: 'ceratopsian', subJoints: triceratopsSubJoints, fold: identityFold, subBlend: 0.12 });
+
+/**
+ * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other
+ * end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
+ */
+export const TRICERATOPS_BURIED_ENDS: readonly Vec3[] = Object.freeze([] as Vec3[]);

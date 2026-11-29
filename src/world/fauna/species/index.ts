@@ -106,13 +106,13 @@ function info(id: FaunaSpeciesId, name: string, build: FaunaSpeciesBuilder, rend
  * Triceratops, Alamosaurus) and the small azhdarchid (Pteranodon).
  */
 export const FAUNA_SPECIES: Readonly<Record<FaunaSpeciesId, FaunaSpeciesInfo>> = {
-  edmontosaurus: info('edmontosaurus', 'Edmontosaurus annectens', createEdmontosaurus, EDMONTOSAURUS_RENDER),
-  quetzalcoatlus: info('quetzalcoatlus', 'Quetzalcoatlus northropi', createQuetzalcoatlus, AZHDARCHID_RENDER),
-  azhdarchidSmall: info('azhdarchidSmall', 'small azhdarchid', createSmallAzhdarchid, AZHDARCHID_RENDER, 0.43),
+  edmontosaurus: info('edmontosaurus', 'Edmontosaurus annectens', createEdmontosaurus, EDMONTOSAURUS_RENDER, 1, HERO_BUILDERS.edmontosaurus),
+  quetzalcoatlus: info('quetzalcoatlus', 'Quetzalcoatlus northropi', createQuetzalcoatlus, AZHDARCHID_RENDER, 1, HERO_BUILDERS.quetzalcoatlus),
+  azhdarchidSmall: info('azhdarchidSmall', 'small azhdarchid', createSmallAzhdarchid, AZHDARCHID_RENDER, 0.43, HERO_BUILDERS.azhdarchidSmall),
   tyrannosaurus: info('tyrannosaurus', 'Tyrannosaurus rex', createTyrannosaurus, TYRANNOSAURUS_RENDER, 1, HERO_BUILDERS.tyrannosaurus),
-  triceratops: info('triceratops', 'Triceratops horridus', createTriceratops, TRICERATOPS_RENDER),
-  alamosaurus: info('alamosaurus', 'Alamosaurus sanjuanensis', createAlamosaurus, ALAMOSAURUS_RENDER),
-  pteranodon: info('pteranodon', 'Pteranodon longiceps', createPteranodon, PTERANODON_RENDER),
+  triceratops: info('triceratops', 'Triceratops horridus', createTriceratops, TRICERATOPS_RENDER, 1, HERO_BUILDERS.triceratops),
+  alamosaurus: info('alamosaurus', 'Alamosaurus sanjuanensis', createAlamosaurus, ALAMOSAURUS_RENDER, 1, HERO_BUILDERS.alamosaurus),
+  pteranodon: info('pteranodon', 'Pteranodon longiceps', createPteranodon, PTERANODON_RENDER, 1, HERO_BUILDERS.pteranodon),
 };
 
 /** Stride (m per gait cycle) at a gaitBlend and body scale, for advancing gaitPhase without foot skate. */

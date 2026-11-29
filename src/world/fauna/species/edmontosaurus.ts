@@ -292,3 +292,9 @@ export function createEdmontosaurus(): CreatureMeshSet {
 
 /** The animated material's view of the hadrosaur rig (also the stub render of the inc-2 ground species). */
 export const EDMONTOSAURUS_RENDER: SpeciesRender = Object.freeze({ rig: 'hadrosaur', subJoints: edmontosaurusSubJoints, fold: identityFold, subBlend: 0.15 });
+
+/**
+ * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other
+ * end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
+ */
+export const EDMONTOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([] as Vec3[]);

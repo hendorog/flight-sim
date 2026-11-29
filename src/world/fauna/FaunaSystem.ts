@@ -303,6 +303,8 @@ export const HERO_RANGE_M = 100;
 export const HERO_REQUEST_M = 700;
 /** Close-up instances at most per species, by quality (low: none). */
 export const HERO_MAX: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 2, ultra: 2 });
+/** Close-up instances at most across all species in one frame, by quality (a mixed herd beside the camera). */
+export const HERO_TOTAL: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 4, ultra: 6 });
 /** nearFootprint re-measures after the camera moves this far, m. */
 const FOOTPRINT_STEP_M = 50;
 /** The floor scales an animal by at most this factor (beyond, it shrinks with distance again), AGENT choice. */
@@ -436,6 +438,16 @@ export class FaunaSystemImpl implements FaunaSystem {
   private readonly order = new Int16Array(MAX_HERDS);
   private readonly orderD = new Float64Array(MAX_HERDS);
   private readonly lod0Used = new Int32Array(FAUNA_SPECIES_IDS.length);
+  /** Close-up instances emitted this frame, all species (HERO_TOTAL). */
+  private heroUsed = 0;
+  /**
+   * Nearest-first close-ups: every animal within HERO_RANGE_M of a species whose close-up is built is a candidate
+   * (squared distance, draw index), and next frame only the HERO_TOTAL nearest overall (heroThr) and the HERO_MAX
+   * nearest of each species (heroThrSp) draw at it. One frame late, which no one can see; Infinity = no history.
+   */
+  private readonly heroCand: number[] = [];
+  private heroThr = Infinity;
+  private readonly heroThrSp = new Float64Array(FAUNA_SPECIES_IDS.length).fill(Infinity);
   private readonly casterUsed = new Int32Array(FAUNA_SPECIES_IDS.length);
   /** LOD0 triangles still available this frame (preset.lod0TriPool). */
   private poolLeft = 0;
@@ -1355,6 +1367,29 @@ export class FaunaSystemImpl implements FaunaSystem {
 
   // ------------------------------------------------------------------------------------------------- render
 
+  /** This frame's close-up thresholds from last frame's candidates (heroCand), which it then clears. */
+  private heroThresholds(): void {
+    const c = this.heroCand;
+    if (c.length === 0) {
+      this.heroThr = Infinity;
+      this.heroThrSp.fill(Infinity);
+      return;
+    }
+    const all: number[] = [];
+    for (let i = 0; i < c.length; i += 2) all.push(c[i]);
+    all.sort((a, b) => a - b);
+    const total = HERO_TOTAL[this.quality] ?? 0;
+    this.heroThr = all.length > total ? all[total - 1] ?? -1 : Infinity;
+    const cap = HERO_MAX[this.quality] ?? 0;
+    for (let di = 0; di < this.draws.length; di++) {
+      const mine: number[] = [];
+      for (let i = 0; i < c.length; i += 2) if (c[i + 1] === di) mine.push(c[i]);
+      mine.sort((a, b) => a - b);
+      this.heroThrSp[di] = mine.length > cap ? mine[cap - 1] ?? -1 : Infinity;
+    }
+    c.length = 0;
+  }
+
   /**
    * The LOD for an instance of draw di at squared distance d2 (-1: beyond far2, its squared draw range: farR2, or
    * ambR2 for streamed animals): LOD0 while within its LOD0
@@ -1367,7 +1402,13 @@ export class FaunaSystemImpl implements FaunaSystem {
       const cap = HERO_MAX[this.quality] ?? 0;
       if (d.heroState === 0 && cap > 0) this.buildHero(d);
       const h = d.hero;
-      if (h && d.heroState === 2 && d2 < HERO_RANGE_M * HERO_RANGE_M && h.count < Math.min(h.capacity, cap)) return HERO_LOD;
+      if (h && d.heroState === 2 && d2 < HERO_RANGE_M * HERO_RANGE_M && cap > 0) {
+        this.heroCand.push(d2, di);
+        if (d2 <= this.heroThr && d2 <= this.heroThrSp[di] && h.count < Math.min(h.capacity, cap) && this.heroUsed < (HERO_TOTAL[this.quality] ?? 0)) {
+          this.heroUsed++;
+          return HERO_LOD;
+        }
+      }
     }
     let lod = d2 < d.lod0R2 && this.lod0Used[di] < d.lod0Cap && this.poolLeft >= d.tris[0] ? 0 : d2 < d.lod1R2 ? 1 : 2;
     if (d.lod[lod].count >= d.lod[lod].capacity) lod = 2;
@@ -1429,6 +1470,8 @@ export class FaunaSystemImpl implements FaunaSystem {
       d.lod[0].count = d.lod[1].count = d.lod[2].count = d.caster.count = 0;
       if (d.hero) d.hero.count = 0;
     }
+    this.heroUsed = 0;
+    this.heroThresholds();
     this.lod0Used.fill(0);
     this.casterUsed.fill(0);
     this.poolLeft = P.lod0TriPool;
