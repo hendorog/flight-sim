@@ -28,7 +28,8 @@ import { createSharedUniforms, FLOOD_COLOR, FLOOD_INTENSITY, floodIlluminance, S
 import { createSigns } from './signs';
 import { makeAsphaltTexture, makeBuildingTextures, makeConcreteTexture, makeCrackTexture, makeNoiseTexture } from './textures';
 import { buildValley } from './valley';
-import { buildInfrastructure } from './infrastructure';
+import { buildInfrastructure, type DamGateRig } from './infrastructure';
+import { catchmentFlow } from '../terrain/catchmentFlow';
 import { buildSegmentedCircle, Windsocks } from './windsock';
 import { airfieldLights, airfieldWindsocks, buildAirfieldScenery } from './airfieldScenery';
 import { generatedAirfields } from '../airfields';
@@ -71,6 +72,7 @@ export class AirportSystem implements Subsystem {
   private signMaterial!: THREE.MeshStandardMaterial;
   private lightUniforms!: LightsUniforms;
   private windsocks!: Windsocks;
+  private damGates: DamGateRig[] = [];
   private readonly drawSize = new THREE.Vector2();
   private floodPower = 0;
 
@@ -150,6 +152,7 @@ export class AirportSystem implements Subsystem {
       this.root.add(valley.group);
 
       const infra = buildInfrastructure(this.options.heightAt);
+      this.damGates = infra.damGates;
       this.disposables.push(...infra.materials);
       lights.push(...infra.lights);
       this.root.add(infra.group);
@@ -189,6 +192,13 @@ export class AirportSystem implements Subsystem {
     this.lightUniforms.uMinPx.value = 2.5 * (this.drawSize.y / 1080) + 0.5;
     this.windsocks.update(dt, ctx, night);
     this.parked?.update(ctx.camera);
+    if (this.damGates.length > 0) {
+      const states = catchmentFlow.damsState;
+      for (const rig of this.damGates) {
+        const open = states[rig.damIndex]?.gateOpen ?? 0;
+        rig.mesh.position.y = open * rig.maxLiftM;
+      }
+    }
   }
 
   /**

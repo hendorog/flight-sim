@@ -26,11 +26,19 @@ import {
 } from './infrastructurePlan';
 import { LIGHT_COLORS, type LightSpec } from './lights';
 
+export interface DamGateRig {
+  damIndex: number;
+  mesh: THREE.Mesh;
+  /** Maximum vertical lift of the radial Tainter gates into the hoist bay at full spillway opening, m. */
+  maxLiftM: number;
+}
+
 export interface InfrastructureResult {
   group: THREE.Group;
   lights: LightSpec[];
   materials: THREE.Material[];
   plan: InfrastructurePlan;
+  damGates: DamGateRig[];
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -420,6 +428,7 @@ function buildHydroDam(
   heightAt: HeightFn,
   concreteSolids: SolidBuilder,
   steelSolids: SolidBuilder,
+  gateSolids: SolidBuilder,
   cables: SolidBuilder,
   lights: LightSpec[],
 ): void {
@@ -589,8 +598,8 @@ function buildHydroDam(
       const vg = -spillHalfW + ((gi + 0.5) / nGates) * (2 * spillHalfW);
       const bayW = (2 * spillHalfW) / nGates - pierW * 0.85;
       const ug = damWallCenterU(dam.leftSpan, dam.rightSpan, dam.archSagitta, vg);
-      // Curved steel radial Tainter gate holding back the reservoir water.
-      steelSolids.orientedBox(toWorld(ug - crestHalfT * 0.45, vg, sillY + (dam.waterLevel - sillY + 0.8) * 0.5), bayW, dam.waterLevel - sillY + 1.2, 1.1, pierHeading, GATE_STEEL);
+      // Curved steel radial Tainter gate holding back the reservoir water (placed in `gateSolids` so it lifts open when spilling!).
+      gateSolids.orientedBox(toWorld(ug - crestHalfT * 0.45, vg, sillY + (dam.waterLevel - sillY + 0.8) * 0.5), bayW, dam.waterLevel - sillY + 1.2, 1.1, pierHeading, GATE_STEEL);
     }
   }
   // Overhead spillway gate hoist beam spanning the piers.
@@ -739,7 +748,7 @@ export function buildInfrastructure(heightAt: HeightFn): InfrastructureResult {
   const lights: LightSpec[] = [];
 
   if (plan.pylons.length === 0 && plan.masts.length === 0 && plan.dams.length === 0) {
-    return { group, lights, materials: [], plan };
+    return { group, lights, materials: [], plan, damGates: [] };
   }
 
   const structMat = new THREE.MeshStandardMaterial({
@@ -843,9 +852,20 @@ export function buildInfrastructure(heightAt: HeightFn): InfrastructureResult {
   // =========================================================================
   // 3. HYDRO-ELECTRIC DAMS, SPILLWAYS, PENSTOCKS & TOE POWERHOUSES
   // =========================================================================
-  for (const dam of plan.dams) {
-    buildHydroDam(dam, plan.substations, heightAt, concrete, solids, cables, lights);
-  }
+  const damGates: DamGateRig[] = [];
+  plan.dams.forEach((dam, damIndex) => {
+    const gateBuilder = new SolidBuilder();
+    buildHydroDam(dam, plan.substations, heightAt, concrete, solids, gateBuilder, cables, lights);
+    const gateGeo = gateBuilder.build();
+    if (gateGeo) {
+      const gateMesh = new THREE.Mesh(gateGeo, structMat);
+      gateMesh.name = `infra-dam-gates-${damIndex + 1}`;
+      gateMesh.castShadow = true;
+      gateMesh.receiveShadow = true;
+      group.add(gateMesh);
+      damGates.push({ damIndex, mesh: gateMesh, maxLiftM: 2.8 });
+    }
+  });
 
   // =========================================================================
   // 4. SWITCHING SUBSTATION YARDS & TERMINAL JUMPER SPANS TO FIRST PYLONS
@@ -1146,5 +1166,5 @@ export function buildInfrastructure(heightAt: HeightFn): InfrastructureResult {
     group.add(mesh);
   }
 
-  return { group, lights, materials, plan };
+  return { group, lights, materials, plan, damGates };
 }

@@ -51,6 +51,8 @@ export interface ReservoirGrid {
 export interface HydroDamSite {
   id: string;
   kind: HydroDamKind;
+  /** Index of the host river in `hydrology.rivers` (`0` on seed 0). */
+  riverId: number;
   /** Dam axis centre on the river thalweg, NED m. */
   north: number;
   east: number;
@@ -71,6 +73,8 @@ export interface HydroDamSite {
   rightSpan: number;
   /** Total crest length (`leftSpan + rightSpan`), m. */
   crestLength: number;
+  /** Half-width of the central 3-bay gated ogee spillway around `v = 0`, m. */
+  spillHalfWidth: number;
   /** Upstream parabolic arch bow sagitta at crown (`0` for gravity / composite dams), m. */
   archSagitta: number;
   /** Upstream catchment area draining through the dam, km². */
@@ -792,6 +796,7 @@ export function planHydroDams(
     chosen.push({
       id: `dam-${chosen.length + 1}`,
       kind: cand.kind,
+      riverId: throat.riverId,
       north: cn,
       east: ce,
       heading: throat.heading,
@@ -803,6 +808,7 @@ export function planHydroDams(
       leftSpan,
       rightSpan,
       crestLength: cand.crestLength,
+      spillHalfWidth: Math.min(18, Math.max(11, cand.crestLength * 0.08)),
       archSagitta,
       catchmentKm2: Math.round(throat.catchmentKm2),
       reservoirAreaKm2: Number(reservoirAreaKm2.toFixed(3)),

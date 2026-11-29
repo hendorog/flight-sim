@@ -29,6 +29,7 @@ import { gpsTarget, setGpsTarget } from '../instruments/dynamics/navigation';
 import { HOME_ATIS, HOME_GROUND, radioTuning, tuneCom } from '../instruments/dynamics/radios';
 import { generatedAirfields, HOME_AIRFIELD } from '../world/airfields';
 import { normalizeSeed, worldSeed } from '../world/worldSeed';
+import { catchmentFlow, FLOW_RATIO_MAX } from '../world/terrain/catchmentFlow';
 import { ERA_PREF_KEY } from '../sim/eraChoice';
 import { DEFAULT_MOON_SCALE, MOON_SCALE_MAX, MOON_SCALE_MIN, MOON_SCALE_STEP } from '../sim/skyPrefs';
 import { SKY_DAYS_IN_YEAR, skyDateLabel } from '../render/sky/skyTime';
@@ -1113,6 +1114,57 @@ export class PauseMenu {
         : placed > 0
           ? `${placed} placed cell${placed > 1 ? 's' : ''} (URL cb= or setWeather); the conditions are not used`
           : '';
+    });
+
+    el('h3', '', p, 'Catchment & river flow');
+    el(
+      'p',
+      'sub',
+      p,
+      'Rainfall across the hills accumulates in catchments and routes down streams and rivers over time. Hydro dams buffer flood peaks until reservoirs reach spillway level.',
+    );
+    chipRow<'auto' | 'manual'>(
+      [
+        ['auto', 'From catchment rain'],
+        ['manual', 'Manual runoff'],
+      ],
+      () => (catchmentFlow.runoffOverride === null ? 'auto' : 'manual'),
+      (v) => {
+        catchmentFlow.setRunoffOverride(v === 'auto' ? null : catchmentFlow.summary.meanFlowRatio);
+        this.refresh();
+      },
+    );
+    this.slider(
+      p,
+      'Catchment runoff',
+      [0.2, FLOW_RATIO_MAX, 0.05],
+      () => catchmentFlow.runoffOverride ?? catchmentFlow.summary.meanFlowRatio,
+      (v) => {
+        catchmentFlow.setRunoffOverride(v);
+        this.refresh();
+      },
+      (v) => `${v.toFixed(2)}x${catchmentFlow.runoffOverride === null ? ' (auto)' : ''}`,
+    );
+    const hydroStatus = el('p', 'sub', p, '');
+    this.refreshers.push(() => {
+      const s = catchmentFlow.summary;
+      const stage =
+        s.meanFlowRatio < 0.72
+          ? 'low flow'
+          : s.meanFlowRatio < 1.3
+            ? 'normal flow'
+            : s.meanFlowRatio < 2.2
+              ? 'high runoff'
+              : 'flood surge';
+      const damParts = s.dams.map((d, idx) =>
+        d.spillwayM3s > 0.5
+          ? `Dam ${idx + 1}: spilling ${Math.round(d.spillwayM3s)} m³/s (gates ${Math.round(d.gateOpen * 100)}%, downstream ${d.outflowRatio.toFixed(2)}x)`
+          : `Dam ${idx + 1}: ${Math.round(d.fillFraction * 100)}% full · regulated ${d.outflowRatio.toFixed(2)}x (${d.turbineM3s.toFixed(1)} m³/s)`,
+      );
+      hydroStatus.textContent =
+        `Catchment rivers: ${s.meanFlowRatio.toFixed(2)}x (${stage})` +
+        (s.meanRainMmH > 0.05 ? ` · catchment rain ${s.meanRainMmH.toFixed(1)} mm/h` : '') +
+        (damParts.length > 0 ? ` · ${damParts.join(' · ')}` : '');
     });
   }
 

@@ -52,6 +52,7 @@
 //   moon=4         Moon size, a multiple of its real size, 1..5 (default: the menu's setting, else 4; it grows
 //                  further toward the horizon; not stored, see src/sim/skyPrefs.ts)
 //   snowShift=-600 debug: move the snow line by this many metres (frozen-lake checks; not stored)
+//   runoff=2.4     debug: manual catchment river runoff multiplier 0.2..4.0 (absent: automatic from catchment rain)
 //   resume=0|1     resume on reload (see resume.ts). Absent: the last flight is resumed unless scenario= is given
 //                  or the menu's "Resume where I left off on reload" is off; resume=1 resumes even then;
 //                  resume=0 neither resumes nor saves
@@ -110,6 +111,8 @@ export interface SimParams {
   seed?: number;
   /** snowShift=<m>: debug shift of the snow line (heightfield.ts setSnowShift); absent: undefined (no shift). */
   snowShift?: number;
+  /** runoff=<0.2..4.0>: manual catchment runoff multiplier override (catchmentFlow.ts); absent: null (auto from rain). */
+  runoff: number | null;
   /** field=<code>: the runway, apron and final scenarios start at that generated airfield (startField.ts). */
   field: string | null;
   scenario: ScenarioId;
@@ -296,6 +299,7 @@ export function parseParams(search: string): SimParams {
     era: (ERA_IDS as readonly string[]).includes(q.get('era') ?? '') ? (q.get('era') as EraId) : undefined,
     seed: q.has('seed') ? normalizeSeed(q.get('seed')) : undefined,
     snowShift: num('snowShift') ?? undefined,
+    runoff: num('runoff') === null ? null : Math.min(4, Math.max(0.2, num('runoff')!)),
     field: q.get('field')?.toUpperCase() ?? null,
     scenario: oneOf('scenario', URL_SCENARIO_IDS, 'runway'),
     explicitScenario: URL_SCENARIO_IDS.includes(q.get('scenario') as ScenarioId),

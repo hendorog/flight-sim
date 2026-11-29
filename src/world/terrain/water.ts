@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { PALETTES } from './eraPalette';
 import { HASH_GLSL } from './glsl';
-import { hydrology, snowLineBase, snowShiftM } from './heightfield';
+import { hydrology, snowLineBase, snowShiftM, terrainHeight } from './heightfield';
 import { lakeRadius } from './hydrology';
 import { REGIME } from './streams';
 import { channelStonesGlsl, GRAIN_TOP, grainToUnit, STONE_ACROSS, STONE_ALONG, STONE_FILL } from './channelStones';
@@ -27,7 +27,8 @@ import { era, isPresent } from '../era/eraState';
 import { LAYER, LAYER_ROUGHNESS } from './textures';
 import { worldSeed } from '../worldSeed';
 import { reservoirLevelAt } from './corridorMask';
-import { reservoirGridU, type HydroDamSite } from '../airport/hydroDamPlan';
+import { damWallCenterU, reservoirGridU, type HydroDamSite } from '../airport/hydroDamPlan';
+import { catchmentFlow, FLOW_MAP_HALF_M, FLOW_RATIO_MAX, neutralFlowMapTexture, type DamFlowState } from './catchmentFlow';
 
 export interface WaterUniforms {
   uTime: { value: number };
@@ -409,11 +410,16 @@ export function waterFlows(): boolean {
 
 const FLOW_VERTEX_HEAD = (falls: boolean): string =>
   falls
-    ? `// Falls: kind (0 the curtain, 1 the pool's foam, 2 spray) and its three numbers (createFallGeometries).
+    ? `uniform sampler2D uFlowMap;
+uniform vec4 uDamFlow;
+// Falls: kind (0 the curtain, 1 the pool's foam, 2 spray) and its three numbers (createFallGeometries).
 attribute vec4 aFall;
 varying vec4 vFall;
+varying float vFallFlow;
 `
-    : `// Running water: steepness 0-1, speed m/s, fall weight 0-1, the bed's grain (channelStones.ts unit); a stream's unit
+    : `uniform sampler2D uFlowMap;
+uniform vec4 uDamFlow;
+// Running water: steepness 0-1, speed m/s, fall weight 0-1, the bed's grain (channelStones.ts unit); a stream's unit
 // coordinate, where its pitches and pools are drawn (pitchPool.ts), and transported glacial rock-flour tint (packed in aPitch.y).
 attribute vec4 aFlow;
 varying vec4 vFlow;
@@ -421,6 +427,8 @@ attribute vec2 aPitch;
 varying vec2 vPitch;
 varying float vGlacial;
 varying float vBraidCross;
+attribute vec4 aDamShare;
+varying vec4 vDamShare;
 // A braided bed's threads (channelForm.ts braidAt): the braid's phases; K (0: none) and the bed's half-width (over
 // BRAID_K_TOP and BRAID_HB_TOP); the place across the bed (u) and the main water's middle there.
 attribute vec2 aBraidPh;
@@ -434,13 +442,14 @@ varying vec2 vBraidU;
 const FALLS_BILLBOARD = /* glsl */ `
 if (aFall.x > 1.5) {
   vec3 sC = (modelMatrix * vec4(position, 1.0)).xyz;
+  float sRad = aRiverInfo.z * mix(0.68, 1.48, clamp((vFallFlow - 0.35) / 2.4, 0.0, 1.0));
   vec2 sTo = cameraPosition.xz - sC.xz;
   vec2 sR = normalize(vec2(-sTo.y, sTo.x) + vec2(1e-4, 0.0));
-  transformed += vec3(sR.x, 0.0, sR.y) * (aFall.y * aRiverInfo.z) + vec3(0.0, aFall.z * aRiverInfo.z * 0.75, 0.0);
+  transformed += vec3(sR.x, 0.0, sR.y) * (aFall.y * sRad) + vec3(0.0, aFall.z * sRad * 0.75, 0.0);
   // Drawn a little toward the camera, so the card stands clear of the gorge's walls and floor behind it (the depth test
   // would cut its soft edge into a straight line there). (The falls' meshes are in world coordinates.)
   vec3 sTo3 = cameraPosition - sC;
-  transformed += sTo3 * min(0.7 * aRiverInfo.z / max(length(sTo3), 1.0), 0.5);
+  transformed += sTo3 * min(0.7 * sRad / max(length(sTo3), 1.0), 0.5);
 }
 `;
 
@@ -492,10 +501,14 @@ float fDsy = dFdy(vRiverInfo.y);
 float fDSig = clamp((dFdx(vPitch.x) * fDsx + dFdy(vPitch.x) * fDsy) / max(fDsx * fDsx + fDsy * fDsy, 1e-6), 0.0, 0.25);
 // (How much of it a pixel spans: the pitches' edges blur no finer than that far away.)
 float fAA = min(fwidth(vPitch.x), 0.1);
-if (vFlow.x > ${FLOW_FROM.toFixed(2)} || vFlow.z > 0.001) {
-  float fSt = vFlow.x;
-  float fW = max(vRiverInfo.z, 0.5);
-  float fV = clamp(vFlow.y, 0.3, 6.0);
+float fFlowScale = mFlowDyn < 1.0
+  ? mix(0.58, 1.0, clamp((mFlowDyn - 0.2) / 0.8, 0.0, 1.0))
+  : mix(1.0, 1.42, clamp((mFlowDyn - 1.0) / 3.0, 0.0, 1.0));
+float fEffSt = clamp(vFlow.x * fFlowScale + 0.22 * smoothstep(1.25, 3.8, mFlowDyn), 0.0, 1.0);
+if (fEffSt > ${FLOW_FROM.toFixed(2)} || vFlow.z > 0.001) {
+  float fSt = fEffSt;
+  float fW = max(vRiverInfo.z * pow(mFlowDyn, 0.30), 0.5);
+  float fV = clamp(vFlow.y * pow(mFlowDyn, 0.42) + 0.8 * smoothstep(1.4, 3.8, mFlowDyn), 0.25, 6.0);
   float fRun = smoothstep(${FLOW_FROM.toFixed(2)}, 1.0, fSt);
   // A stream cut into pitches and pools (pitchPool.ts; vPitch.y where it is): the white water gathers on each pitch and
   // the plunge below it (fPw), the pool below runs dark and smooth (fPool), and the water slides glassy into the next lip
@@ -673,10 +686,14 @@ if (vFlow.x > ${FLOW_FROM.toFixed(2)} || vFlow.z > 0.001) {
   fWhite = mix(fWhite, max(min(1.0, fCoverFar * (1.0 - 0.05 * fOn) + 0.15 * fRapids) * (1.0 - 0.6 * fRockP), fRockMean), smoothstep(0.8, 5.0, footprint));
   // Between the white: a small stream over its stony bed is shallow and clear; a bigger river aerated, paler, cloudier;
   // a stream's pool deeper, darker and still.
-  float fClear = (1.0 - smoothstep(2.0, 9.0, fW)) * smoothstep(0.3, 0.65, fSt) * (1.0 - 0.3 * fPool);
+  float fClear = (1.0 - smoothstep(2.0, 9.0, fW)) * smoothstep(0.3, 0.65, fSt) * (1.0 - 0.3 * fPool) * (1.0 - 0.88 * fSiltDyn);
   vec3 fTrans = exp(-2.0 * depth * mix(1.0, 0.3, fClear) * mix(atten, ${P.seaAtten}, fClear));
   wTrans = dot(fTrans, vec3(0.25, 0.5, 0.25)) * (1.0 - 0.45 * fRun * (1.0 - fClear) * (1.0 - 0.7 * fPool));
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.07, 0.09, 0.075), vec3(0.082, 0.132, 0.150), max(vGlacial, smoothstep(1.0, 2.0, vBraid.x))), 0.5 * fRun * (1.0 - fClear) * (1.0 - fPool));
+  float fGlac = max(vGlacial, smoothstep(1.0, 2.0, vBraid.x));
+  vec3 fBodyRun = mix(vec3(0.07, 0.09, 0.075), vec3(0.082, 0.132, 0.150), fGlac);
+  vec3 fSiltCol = mix(vec3(0.118, 0.090, 0.054), vec3(0.096, 0.108, 0.104), fGlac);
+  fBodyRun = mix(fBodyRun, fSiltCol, fSiltDyn * 0.85);
+  diffuseColor.rgb = mix(diffuseColor.rgb, fBodyRun, 0.55 * fRun * (1.0 - fClear) * (1.0 - fPool));
   // Between the stones the water runs fast, dark and smooth; a pool is dark with its depth.
   diffuseColor.rgb *= (1.0 - 0.5 * fRockP) * (1.0 - 0.12 * fPool);
   wTrans *= 1.0 - 0.3 * fRockP * (1.0 - fClear);
@@ -722,7 +739,7 @@ float fMist = 0.0;
     // vFall.w the fall's height. A parcel there went over the lip tY ago: its strands are sampled at that moment, so
     // they fall and stretch out as the water speeds up, and never shear.
     float fY = max(vFall.y, 0.0);
-    float fV0 = max(vFall.z, 0.5);
+    float fV0 = max(vFall.z * pow(vFallFlow, 0.30), 0.5);
     float fDrop = max(vFall.w, 1.0);
     float fU = clamp(fY / fDrop, 0.0, 1.0);
     float fTau = uTime - (sqrt(fV0 * fV0 + 19.62 * fY) - fV0) / 9.81;
@@ -737,9 +754,11 @@ float fMist = 0.0;
     float fBreak = smoothstep(0.0, 2.0, fY);
     float fN = 0.55 * fA.r + 0.35 * fB.g + 0.7 * (fStrand - 0.5);
     float fWhite = smoothstep(0.5 - 0.22 * fBreak, 0.6 - 0.18 * fBreak, fN) * mix(0.55, 1.0, fBreak);
+    fWhite = clamp(fWhite * mix(0.78, 1.24, clamp((vFallFlow - 0.35) / 2.2, 0.0, 1.0)), 0.0, 1.0);
     float fTall = smoothstep(12.0, 50.0, fDrop);
-    // Gaps between the threads: none at the lip, opening down the fall (more on a tall one).
+    // Gaps between the threads: none at the lip, opening down the fall (more on a tall one, closing in heavy flood).
     float fGap = smoothstep(0.42 + 0.12 * fU, 0.3 + 0.1 * fU, fStrand + 0.18 * (fA.g - 0.5)) * smoothstep(0.05, 0.5, fU) * mix(0.55, 1.0, fTall);
+    fGap *= clamp(1.42 - 0.48 * vFallFlow, 0.14, 1.45);
     // Lower down a tall fall is more spray than water: fainter, softer.
     float fVeil = fTall * smoothstep(0.55, 1.0, fU);
     fWhite = mix(fWhite, 0.8, smoothstep(0.6, 3.0, footprint));
@@ -752,7 +771,7 @@ float fMist = 0.0;
   } else if (vFall.x < 1.5) {
     // Foam on the plunge pool, drifting off downstream: vRiverInfo.x across, vRiverInfo.y along from the foot (m);
     // vDepth runs 1 at the centre to 0 at the rim.
-    float fR = clamp(vDepth, 0.0, 1.0);
+    float fR = clamp(vDepth * mix(0.70, 1.32, clamp((vFallFlow - 0.35) / 2.2, 0.0, 1.0)), 0.0, 1.0);
     float fPh0 = fract(uTime * 0.4);
     float fPh1 = fract(uTime * 0.4 + 0.5);
     float fBl = abs(2.0 * fPh0 - 1.0);
@@ -779,7 +798,7 @@ float fMist = 0.0;
     // (Never reaching the card's edge.)
     float fCard = 1.0 - smoothstep(0.7, 0.98, length(fC));
     float fD = smoothstep(0.0, 0.9, fBody) * fCard * mix(0.08, 0.2, smoothstep(3.0, 12.0, vRiverInfo.x)) * (1.0 - 0.6 * vFall.w);
-    fD *= smoothstep(6.0, 40.0, wDist);
+    fD *= mix(0.55, 1.48, clamp((vFallFlow - 0.35) / 2.2, 0.0, 1.0)) * smoothstep(6.0, 40.0, wDist);
     diffuseColor.rgb = vec3(0.92);
     wTrans = 1.0 - fD;
     wNormal = normalize(fToCam + vec3(0.0, 1.0, 0.0));
@@ -796,11 +815,18 @@ float fMist = 0.0;
 const FLOW_LIFT = `{
   vec3 lw = (modelMatrix * vec4(position, 1.0)).xyz;
   float camD = distance(lw, cameraPosition);
-  float lift = clamp((camD - 300.0) * 0.003, 0.0, 15.0);
+  vec4 fmV = textureLod(uFlowMap, lw.xz / (2.0 * uDamFlow.z) + 0.5, 0.0);
+  float damTotV = clamp(aDamShare.x + aDamShare.y, 0.0, 1.0);
+  float mFlowV = clamp((1.0 - damTotV) * (fmV.r * ${FLOW_RATIO_MAX.toFixed(1)}) + aDamShare.x * uDamFlow.x + aDamShare.y * uDamFlow.y, 0.18, ${FLOW_RATIO_MAX.toFixed(1)});
   float bBlendL = smoothstep(1.0, 1.65, vBraid.x);
-  float bClear = max(bBlendL * smoothstep(0.02, -0.10, aDepth), vBraidCross) * smoothstep(28.0, 75.0, camD) * 1.05;
+  // Physical 3D flood stage rise: in high runoff (mFlowV > 1), the water surface rises +0.55..+1.85 m up the carved 3D
+  // gravel bars and gorge banks so Z-buffered terrain never clips flood widening close-up!
+  float chanScale = clamp(sqrt(max(aRiverInfo.z, 1.0) * 0.28), 0.60, 2.15);
+  float stageRise = smoothstep(1.0, ${FLOW_RATIO_MAX.toFixed(1)}, mFlowV) * mix(1.05, 0.42, bBlendL) * chanScale * aDamShare.z;
+  float lift = clamp((camD - 300.0) * 0.003, 0.0, 15.0);
+  float bClear = max(bBlendL * smoothstep(0.08, -0.10, aDepth), vBraidCross) * smoothstep(28.0, 75.0, camD) * 1.05;
   float bOver = step(0.01, vBraidCross) * clamp(vBraidCross, 0.0, 1.0) * smoothstep(45.0, 180.0, camD) * 0.24;
-  transformed.y += max(lift, bClear) + bOver;
+  transformed.y += stageRise + max(lift, bClear) + bOver;
 }
 `;
 /** A braided bed's K and half-width (m) are carried as shares of these (aBraidK). */
@@ -838,22 +864,38 @@ const FLOW_BARS = `{
   float bHalf = 0.0;
   float bPx = 0.1;
   float bMargin = 0.0;
-  if (vBraid.x > 1.0 && vDepth < 0.0) {
-    bIn = braidAt(vBraidU.x, vBraidU.y, vBraid.w, vBraid.x, vBraid.y, vBraid.z, 2.0 * vRiverInfo.z, bHalf);
+  if (vBraid.x > 1.0 && vDepthDyn < 0.02) {
+    float bKDyn = mFlowDyn < 1.0
+      ? max(1.01, vBraid.x * mix(0.54, 1.0, clamp((mFlowDyn - 0.2) / 0.8, 0.0, 1.0)))
+      : vBraid.x * mix(1.0, 1.52, clamp((mFlowDyn - 1.0) / 3.0, 0.0, 1.0));
+    float bBudgetDyn = 2.0 * vRiverInfo.z * pow(mFlowDyn, 0.68);
+    bIn = braidAt(vBraidU.x, vBraidU.y, vBraid.w, bKDyn, vBraid.y, vBraid.z, bBudgetDyn, bHalf);
+    // In high flow, let the primary braided thread also swell organically across the inner shingle with cuspate noise:
+    float bMainScale = pow(mFlowDyn, 0.58);
+    float bMainRaw = abs(vBraidU.x - vBraidU.y) * vBraid.w - vRiverInfo.z;
+    float bMainSwell = vRiverInfo.z * max(0.0, bMainScale - 1.0) * (0.82 + 0.34 * bNoise(vBraid.z * 3.1, 611));
+    float bInMain = bMainSwell - max(bMainRaw, 0.0);
+    if (bMainSwell > 0.04 && bInMain > bIn) {
+      bIn = bInMain;
+      bHalf = max(bHalf, vRiverInfo.z * bMainScale);
+    }
     bPx = max(length(vec2(dFdx(vBraidU.x), dFdy(vBraidU.x))) * vBraid.w, 0.05);
-    if (bHalf > 0.0) {
+    if (bHalf > 0.0 && vDepth < 0.0) {
       float dCenter = bHalf - bIn;
       bW = clamp((min(dCenter + 0.5 * bPx, bHalf) - max(dCenter - 0.5 * bPx, -bHalf)) / bPx, 0.0, 1.0) * smoothstep(1.0, 1.18, vBraid.x);
     }
-    float bMain = abs(vBraidU.x - vBraidU.y) * vBraid.w - vRiverInfo.z;
+    float bMain = abs(vBraidU.x - vBraidU.y) * vBraid.w - vRiverInfo.z * bMainScale;
     bMargin = (1.0 - smoothstep(0.0, ${BRAID_DAMP_M.toFixed(1)}, min(bHalf > 0.0 ? max(0.0, -bIn) : 1e9, max(0.0, bMain)))) * bBlend;
   }
-  float bFar = mix(smoothstep(${BAR_NEAR.toFixed(1)}, ${BAR_FAR.toFixed(1)}, wDist), smoothstep(28.0, 75.0, wDist), bBlend);
-  // (On a braided bed, start the gravel bar right at vDepth = 0 so no transparent dark fringe borders the main thread;
+  // Newly exposed riverbed margins during low flow (vDepth > -0.04 where vDepthDyn < -0.02) draw damp cobble shingle at
+  // every distance so receding rivers visibly narrow to a central thalweg stream bordered by exposed gravel!
+  float bRecede = step(-0.04, vDepth) * (1.0 - smoothstep(-0.14, -0.03, vDepthDyn)) * vDamShare.z;
+  float bFar = max(bRecede, mix(smoothstep(${BAR_NEAR.toFixed(1)}, ${BAR_FAR.toFixed(1)}, wDist), smoothstep(28.0, 75.0, wDist), bBlend));
+  // (On a braided bed, start the gravel bar right at vDepthDyn = 0 so no transparent dark fringe borders the main thread;
   // blend smoothly with single-thread point bars across K = 1..1.65 so reach transitions never step, keeping -0.08..0 clear
-  // so confluence water feathering down to -0.055 never picks up a grey bar rim.)
-  float bBarSingle = (1.0 - smoothstep(-0.18, -0.08, vDepth)) * (1.0 - smoothstep(0.85, 1.0, -vDepth));
-  float bBarBraid = 1.0 - smoothstep(-0.04, 0.04, vDepth);
+  // at normal flow so confluence water feathering down to -0.055 never picks up a grey bar rim.)
+  float bBarSingle = max(bRecede, (1.0 - smoothstep(-0.18, -0.08, vDepthDyn)) * (1.0 - smoothstep(0.85, 1.0, -vDepth)));
+  float bBarBraid = 1.0 - smoothstep(-0.04, 0.04, vDepthDyn);
   if (vBraid.x > 1.0) {
     float bEdgeN = (texture(tNoise, vWaterPos.xz * (1.0 / 47.0) + 0.17).r - 0.5) * min(5.0, 0.035 * vBraid.w);
     float bEdge = vBraid.w * (1.0 - abs(vBraidU.x)) + bEdgeN;
@@ -880,7 +922,7 @@ const FLOW_BARS = `{
     float bGrain = (0.87 + 0.14 * bN1.g + 0.12 * bN2.r + 0.15 * bCob + 0.12 * bPeb) * (0.90 + 0.20 * bStreak);
     float bCrown = bBlend > 0.0 ? smoothstep(4.0, 32.0, min(bHalf > 0.0 ? max(0.0, -bIn) : 60.0, max(0.0, abs(vBraidU.x - vBraidU.y) * vBraid.w - vRiverInfo.z))) * (0.65 + 0.35 * bN1.r) : 0.0;
     float bIsl = bBlend > 0.0 ? smoothstep(38.0, 75.0, bHalf > 0.0 ? -bIn : 80.0) * smoothstep(0.76, 0.92, bN1.b) * smoothstep(100.0, 220.0, vBraid.w) * (1.0 - smoothstep(0.85, 0.98, abs(vBraidU.x))) * bBlend : 0.0;
-    float bWetEdge = smoothstep(-0.2, -0.05, vDepth) * (1.0 - bBlend);
+    float bWetEdge = smoothstep(-0.22, -0.04, vDepthDyn) * (1.0 - bBlend);
     vec3 bDry = mix(${BAR_ALBEDO}, ${BAR_CROWN_ALBEDO}, bCrown * bBraid);
     vec3 bAlb = mix(bDry, ${BAR_DAMP_ALBEDO}, clamp(0.45 * bMargin + 0.35 * bWetEdge, 0.0, 1.0));
     bAlb = mix(bAlb, ${BAR_ISLAND_ALBEDO} * (0.85 + 0.3 * bN2.b), bIsl * 0.75);
@@ -909,20 +951,60 @@ const FLOW_BARS = `{
 /** ... and its water's optical density a multiple of the palette's river (channelForm.ts: its thread is decimetres deep). */
 const FLOW_TURBID = 3.0;
 /** Splice the running water into a river (or falls) material's shader; `ice`: the ice code follows. */
-function withFlow(shader: { vertexShader: string; fragmentShader: string }, falls: boolean, ice: boolean): void {
+function withFlow(
+  shader: { uniforms?: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string },
+  falls: boolean,
+  ice: boolean,
+  uniforms?: WaterUniforms,
+): void {
+  if (shader.uniforms) {
+    shader.uniforms.uFlowMap ??= { value: (uniforms?.uFlowMap?.value as THREE.Texture | undefined) ?? neutralFlowMapTexture() };
+    shader.uniforms.uDamFlow ??= {
+      value: (uniforms?.uDamFlow?.value as THREE.Vector4 | undefined) ?? new THREE.Vector4(1, 1, FLOW_MAP_HALF_M, 0),
+    };
+  }
   shader.vertexShader = shader.vertexShader
     .replace('attribute float aDepth;\n', `attribute float aDepth;\n${FLOW_VERTEX_HEAD(falls)}`)
-    .replace('vec3 transformed = position;\n', `vec3 transformed = position;\n${falls ? `vFall = aFall;\n${FALLS_BILLBOARD}` : `vFlow = aFlow * vec4(1.0, ${FLOW_SPEED_MAX.toFixed(1)}, 1.0, 1.0);\n{\n  float pRaw = aPitch.y;\n  float pInt = floor(pRaw);\n  float bCrossRaw = floor(pInt * (1.0 / 128.0));\n  vBraidCross = bCrossRaw * (1.0 / 16.0);\n  vPitch = vec2(aPitch.x, (pInt - bCrossRaw * 128.0) * (1.0 / 64.0));\n  vGlacial = clamp((pRaw - pInt) * (1.0 / 0.98), 0.0, 1.0);\n}\n${BRAID_VERTEX}${FLOW_LIFT}`}`);
+    .replace(
+      'vec3 transformed = position;\n',
+      `vec3 transformed = position;\n${
+        falls
+          ? `vFall = aFall;\n{\n  vec3 fwPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vFallFlow = clamp(textureLod(uFlowMap, fwPos.xz / (2.0 * uDamFlow.z) + 0.5, 0.0).r * ${FLOW_RATIO_MAX.toFixed(1)}, 0.2, ${FLOW_RATIO_MAX.toFixed(1)});\n}\n${FALLS_BILLBOARD}`
+          : `vFlow = aFlow * vec4(1.0, ${FLOW_SPEED_MAX.toFixed(1)}, 1.0, 1.0);\nvDamShare = aDamShare;\n{\n  float pRaw = aPitch.y;\n  float pInt = floor(pRaw);\n  float bCrossRaw = floor(pInt * (1.0 / 128.0));\n  vBraidCross = bCrossRaw * (1.0 / 16.0);\n  vPitch = vec2(aPitch.x, (pInt - bCrossRaw * 128.0) * (1.0 / 64.0));\n  vGlacial = clamp((pRaw - pInt) * (1.0 / 0.98), 0.0, 1.0);\n}\n${BRAID_VERTEX}${FLOW_LIFT}`
+      }`,
+    );
   // (A seeded world's water is as turbid as its glacial and silt-laden rivers: opaque within a few decimetres, its
   // thread reading as cool glacial blue-grey water over braided gravel and downstream of glacial confluences, not dark olive.)
   if (!falls) {
     shader.fragmentShader = shader.fragmentShader
-      .replace(/vec3 atten = (vec3\([^)]*\));\n/, `vec3 atten = ${FLOW_TURBID.toFixed(1)} * $1;\n`)
-      .replace('diffuseColor.rgb = body;\n', `body = mix(body, ${BRAID_WATER_BODY}, max(vGlacial, smoothstep(1.0, 2.0, vBraid.x)));\ndiffuseColor.rgb = body;\n`)
+      .replace(
+        'float depth = max(vDepth, 0.0);\n',
+        `float depth = max(vDepth, 0.0);\nfloat mFlowDyn = 1.0;\nfloat fSiltDyn = 0.0;\nfloat vDepthDyn = vDepth;\n{\n  vec4 fmDyn = texture(uFlowMap, vWaterPos.xz / (2.0 * uDamFlow.z) + 0.5);\n  float mNatDyn = fmDyn.r * ${FLOW_RATIO_MAX.toFixed(1)};\n  float damTotDyn = clamp(vDamShare.x + vDamShare.y, 0.0, 1.0);\n  mFlowDyn = clamp((1.0 - damTotDyn) * mNatDyn + vDamShare.x * uDamFlow.x + vDamShare.y * uDamFlow.y, 0.18, ${FLOW_RATIO_MAX.toFixed(1)});\n  fSiltDyn = clamp(fmDyn.g * (1.0 - 0.85 * damTotDyn), 0.0, 0.92);\n  float singleCh = 1.0 - smoothstep(1.0, 1.65, vBraid.x);\n  float floodLift = 1.45 * smoothstep(1.02, 3.8, mFlowDyn) * singleCh * vDamShare.z;\n  float dryAmt = (1.0 - smoothstep(0.18, 1.0, mFlowDyn)) * vDamShare.z;\n  float lowFrac = mix(1.0, 0.46, dryAmt * singleCh);\n  float uAcross = abs(vRiverInfo.x) / max(vRiverInfo.z, 0.35);\n  if (vDepth >= 0.0) {\n    float dFlood = vDepth * mix(pow(mFlowDyn, 0.35), pow(mFlowDyn, 0.52), singleCh) + floodLift;\n    float dLowSingle = (lowFrac - uAcross) * max(0.72, vDepth * 1.25);\n    float dLowBraid = vDepth * pow(mFlowDyn, 0.35) - 0.15 * dryAmt;\n    vDepthDyn = mFlowDyn >= 1.0 ? dFlood : mix(vDepth, mix(dLowBraid, dLowSingle, singleCh), dryAmt);\n  } else {\n    vDepthDyn = vDepth + floodLift - dryAmt * mix(0.15, (1.0 - lowFrac) * 0.72, singleCh);\n  }\n  depth = max(vDepthDyn, 0.0);\n}\n`,
+      )
+      .replace(
+        'float energy = 0.6;\n',
+        'float energy = 0.6 * mix(0.45, 1.65, clamp((mFlowDyn - 0.2) / 3.2, 0.0, 1.0));\n',
+      )
+      .replace(
+        /vec3 atten = (vec3\([^)]*\));\n/,
+        `vec3 atten = (${FLOW_TURBID.toFixed(1)} * mix(0.58, 1.0, clamp((mFlowDyn - 0.2) / 0.8, 0.0, 1.0)) * (1.0 + 1.8 * fSiltDyn)) * $1;\n`,
+      )
+      .replace(
+        'diffuseColor.rgb = body;\n',
+        `{\n  float bGlac = max(vGlacial, smoothstep(1.0, 2.0, vBraid.x));\n  body = mix(body, ${BRAID_WATER_BODY}, bGlac);\n  vec3 siltBody = mix(vec3(0.118, 0.090, 0.054), vec3(0.096, 0.108, 0.104), bGlac);\n  body = mix(body, siltBody, fSiltDyn * 0.84);\n  // High-discharge dam spillway tailwater is aerated cool pale slate-foam even without hillslope mud:\n  float damSpillAer = clamp(vDamShare.x * smoothstep(1.4, 3.6, uDamFlow.x) + vDamShare.y * smoothstep(1.4, 3.6, uDamFlow.y), 0.0, 1.0);\n  body = mix(body, vec3(0.088, 0.118, 0.122), damSpillAer * 0.58);\n}\ndiffuseColor.rgb = body;\n`,
+      )
+      .replace('float wEdge = smoothstep(-0.05, 0.25, vDepth);\n', 'float wEdge = smoothstep(-0.05, 0.25, vDepthDyn);\n')
       .replace('gl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n', `gl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n${FLOW_BARS}`);
   }
   shader.fragmentShader = shader.fragmentShader
-    .replace('varying float vDepth;\n', `varying float vDepth;\n${falls ? 'varying vec4 vFall;\n' : 'varying vec4 vFlow;\nvarying vec2 vPitch;\nvarying float vGlacial;\nvarying vec4 vBraid;\nvarying vec2 vBraidU;\n'}`)
+    .replace(
+      'varying float vDepth;\n',
+      `varying float vDepth;\nuniform sampler2D uFlowMap;\nuniform vec4 uDamFlow;\n${
+        falls
+          ? 'varying vec4 vFall;\nvarying float vFallFlow;\n'
+          : 'varying vec4 vFlow;\nvarying vec2 vPitch;\nvarying float vGlacial;\nvarying vec4 vDamShare;\nvarying vec4 vBraid;\nvarying vec2 vBraidU;\n'
+      }`,
+    )
     // (After the hashes: the stone lattice uses hash2u.)
     .replace('// Wave height field, m:', `${falls ? '' : `${channelStonesGlsl()}${braidGlsl()}${FLOW_STONE_FOAM}${BEDROCK_GLSL}`}// Wave height field, m:`)
     // Before the shore foam's last line (the ice goes after it).
@@ -989,7 +1071,7 @@ export function createWaterMaterial(noise: THREE.Texture, uniforms: WaterUniform
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wNormal, 0.0)).xyz);')
       .replace('#include <opaque_fragment>', FRAGMENT_OUTPUT);
     // Before the ice: its splices keep the anchors the flow code needs, and its mix toward snow then overrides it.
-    if (flow) withFlow(shader, falls !== null, ice);
+    if (flow) withFlow(shader, falls !== null, ice, uniforms);
     if (ice) withIce(shader, river);
   };
   // The ice code bakes the snow line's base into the text: it is part of the key.
@@ -1050,12 +1132,14 @@ interface RiverBuffers {
   flow: number[];
   /** A stream's pitches and pools (aPitch: its unit coordinate and pitchOn, two per vertex), with the flow. */
   pitch: number[];
+  /** Regulated upstream dam catchment shares `(dam0, dam1, 1 - mouthIn, 0)`, 4 normalized bytes per vertex. */
+  damShare: number[];
   /** A braided bed's threads (aBraid: K, phases, the bed's half-width) and the place across the bed (aBraidU: u, the
    * main water's middle), with the flow (channelForm.ts braidAt; K 0 where there are none). */
   braid: number[];
   braidU: number[];
 }
-const riverBuffers = (): RiverBuffers => ({ pos: [], depth: [], info: [], tan: [], idx: [], flow: [], pitch: [], braid: [], braidU: [] });
+const riverBuffers = (): RiverBuffers => ({ pos: [], depth: [], info: [], tan: [], idx: [], flow: [], pitch: [], damShare: [], braid: [], braidU: [] });
 
 import type { MouthTailRow } from './hydrology';
 
@@ -1131,7 +1215,7 @@ function ribbonKeep(r: RibbonLine, from: number, to: number, flowing: boolean): 
 const ribbonHalf = (r: RibbonLine, i: number): number => (r.wetR && r.wetL ? 0.5 * (r.wetR[i] + r.wetL[i]) : r.halfWidth[i]);
 
 /** Append the ribbon of samples [from, to) of a river line (it stops at the coast); returns the index after the last row. */
-function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, flow = false): number {
+function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, flow = false, lineIdx = -1): number {
   const count = r.north.length;
   // (A seeded world's line spans its whole bed, channelForm.ts: its bed's edges, its water's edges, the middle of each
   // side's water and the line - the bars beyond the water drawn far away, where the terrain's triangles are coarser
@@ -1197,6 +1281,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
       }
     }
     const bCross = flowing ? (r.braidCross?.[i] ?? 0) : 0;
+    const [ds0, ds1] = flowing && lineIdx >= 0 ? catchmentFlow.damSharesAt(lineIdx, i) : [0, 0];
     const pPacked = flowing
       ? Math.round(Math.min(1.125, Math.max(0, bCross)) * 16) * 128 +
         Math.round(Math.min(1, Math.max(0, r.pitchOn?.[i] ?? 0)) * 64) +
@@ -1207,17 +1292,25 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
       let d = Math.abs(a) > 1 ? -0.8 : centreDepth * (1 - a * a);
       if (bed) {
         // (Across from the right bed edge (a -3) to the left (3), as the plain ribbon's offsets run; the water between
-        // -2 and 2, about the line: its depth from the thread's, the bars' -1 at the bed's edge, 0 at the water's.)
+        // -2 and 2, about the line: its depth from the thread's, the bars' -1 at the bed's edge, 0 at the water's.
+        // On flowing single-thread channels, extend |a| == 3 into a flood skirt up the banks with d < -1 beyond the bar
+        // so 1.0x bars keep their exact width while 3D flood stage rise expands smoothly up confined gorge walls!)
         const right = a < 0;
         const wet = right ? r.wetR![i] : r.wetL![i];
         const rawEdge = Math.max(wet + 0.3, right ? r.bedR![i] : r.bedL![i]);
         const trimBar = Math.max(mIn * 1.6, bCross > 0 ? 1 : 0);
         const edge = trimBar > 0 ? wet + (rawEdge - wet) * Math.max(0, 1 - trimBar) : rawEdge;
+        const barSpan = Math.max(0.3, edge - wet);
+        const floodExtra =
+          flowing && !hasBraid && trimBar < 0.99
+            ? (1 - Math.min(1, trimBar)) * Math.min(16, Math.max(0.68 * barSpan, Math.max(2.4, wet * 0.78 + 2.2 - 0.45 * (rawEdge - wet))))
+            : 0;
+        const outerEdge = edge + floodExtra;
         const u = Math.abs(a);
-        const x = u <= 2 ? 0.5 * u * wet : wet + (u - 2) * (edge - wet);
+        const x = u <= 2 ? 0.5 * u * wet : wet + (u - 2) * (outerEdge - wet);
         off = (right ? -1 : 1) * x;
         const fIn = 1 - mIn;
-        d = u <= 2 ? centreDepth * (1 - 0.25 * u * u) * fIn * fIn * fIn - 0.055 * mIn : -(u - 2);
+        d = u <= 2 ? centreDepth * (1 - 0.25 * u * u) * fIn * fIn * fIn - 0.055 * mIn : trimBar >= 0.99 ? -(u - 2) : -((u - 2) * (outerEdge - wet)) / barSpan;
       }
       // (The across offset points to the left bank: the water's middle lies `mid` right of the line.)
       const sh = bed ? 0 : mid;
@@ -1231,6 +1324,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
       if (flowing) {
         b.flow.push(r.steepness![i], r.speed![i], fall, grainToUnit((r as { grain?: Float32Array }).grain?.[i] ?? 0));
         b.pitch.push(r.sigma?.[i] ?? 0, pPacked);
+        b.damShare.push(ds0, ds1, 1 - mIn, 0);
         if (hasBraid) {
           b.braid.push(bK, r.braidPh![i], r.braidPs![i], bHb);
           // (The vertex's place right of the line, -off: across the bed from its middle.)
@@ -1249,6 +1343,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
     const stpLast = r.steepness![last];
     const spdLast = r.speed![last];
     const sigBase = r.sigma?.[last] ?? 0;
+    const [ds0Last, ds1Last] = lineIdx >= 0 ? catchmentFlow.damSharesAt(lineIdx, last) : [0, 0];
     for (const tr of r.mouthTail) {
       const pe = -tr.tn;
       const pn = tr.te;
@@ -1281,6 +1376,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
         tan.push(tr.te, -tr.tn);
         b.flow.push(stpLast, spdLast, 0, grainLast);
         b.pitch.push(sigBase, pPacked);
+        b.damShare.push(ds0Last, ds1Last, 1 - mIn, 0);
         if (hasBraid) {
           b.braid.push(1, r.braidPh![last], r.braidPs![last], bHb);
           b.braidU.push((-off - mid) / bHb, 0);
@@ -1318,6 +1414,11 @@ function riverGeometryOf(b: RiverBuffers): THREE.BufferGeometry {
     g.setAttribute('aFlow', new THREE.BufferAttribute(f, 4, true));
     // A stream's unit coordinate (floats: it runs to thousands) and where its pitches are drawn (pitchPool.ts).
     g.setAttribute('aPitch', new THREE.Float32BufferAttribute(b.pitch, 2));
+    if (b.damShare.length) {
+      const ds = new Uint8Array(b.damShare.length);
+      for (let k = 0; k < ds.length; k++) ds[k] = Math.round(255 * Math.min(1, Math.max(0, b.damShare[k])));
+      g.setAttribute('aDamShare', new THREE.BufferAttribute(ds, 4, true));
+    }
     // (Only where a bed braids: elsewhere the shader reads no attribute there, K 0 or 1 - no threads.)
     let braids = false;
     for (let k = 0; k < b.braid.length && !braids; k += 4) if (b.braid[k] > 1) braids = true;
@@ -1379,8 +1480,8 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
   if (!rivers) return [];
   const flow = waterFlows();
   /** Each chunk's pieces, in order: built one chunk at a time below (only one chunk's JS arrays live at once). */
-  const chunks = new Map<string, Array<[RibbonLine, number, number]>>();
-  const smallPieces = new Map<string, { pieces: Array<[RibbonLine, number, number]>; minN: number; maxN: number; minE: number; maxE: number }>();
+  const chunks = new Map<string, Array<[RibbonLine, number, number, number]>>();
+  const smallPieces = new Map<string, { pieces: Array<[RibbonLine, number, number, number]>; minN: number; maxN: number; minE: number; maxE: number }>();
   const lakes = hydrology.lakes;
   // Where a river runs through a lake the lake's water covers it: no ribbon there (it would lie in the lake's plane).
   const mask = hydrology.lakeMask;
@@ -1393,7 +1494,7 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
     }
     return false;
   };
-  for (const r of rivers) {
+  rivers.forEach((r, lineIdx) => {
     const count = r.north.length;
     let k = 0;
     while (k < count - 1) {
@@ -1424,7 +1525,7 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
           if (!wide) {
             let c = smallPieces.get(key);
             if (!c) smallPieces.set(key, (c = { pieces: [], minN: Infinity, maxN: -Infinity, minE: Infinity, maxE: -Infinity }));
-            c.pieces.push([r as RibbonLine, piece, end]);
+            c.pieces.push([r as RibbonLine, piece, end, lineIdx]);
             for (let i = piece; i < end; i++) {
               c.minN = Math.min(c.minN, r.north[i]);
               c.maxN = Math.max(c.maxN, r.north[i]);
@@ -1436,12 +1537,12 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
         }
         let list = chunks.get(key);
         if (!list) chunks.set(key, (list = []));
-        list.push([r as RibbonLine, piece, end]);
+        list.push([r as RibbonLine, piece, end, lineIdx]);
         if (ribbonStops(r as RibbonLine, piece, end, flow)) coast = true;
       }
       if (coast) break;
     }
-  }
+  });
   if (small) {
     for (const c of smallPieces.values()) {
       small.push({
@@ -1451,7 +1552,7 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
         maxE: c.maxE,
         build: () => {
           const b = riverBuffers();
-          for (const [r, from, end] of c.pieces) ribbonRows(r, from, end, b, flow);
+          for (const [r, from, end, lineIdx] of c.pieces) ribbonRows(r, from, end, b, flow, lineIdx);
           return b.idx.length > 0 ? riverGeometryOf(b) : null;
         },
       });
@@ -1460,7 +1561,7 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
   const out: THREE.BufferGeometry[] = [];
   for (const list of chunks.values()) {
     const b = riverBuffers();
-    for (const [r, from, end] of list) ribbonRows(r, from, end, b, flow);
+    for (const [r, from, end, lineIdx] of list) ribbonRows(r, from, end, b, flow, lineIdx);
     if (b.idx.length > 0) out.push(riverGeometryOf(b));
   }
   return out;
@@ -1732,4 +1833,317 @@ export function createReservoirGeometries(dams: ReadonlyArray<HydroDamSite>): TH
   }
 
   return out;
+}
+
+// ------------------------------------------------------------------------------------ hydro dam spillway & tailrace
+
+export interface DamSpillwayRig {
+  readonly id: string;
+  readonly meshes: THREE.Mesh[];
+  readonly materials: THREE.Material[];
+  update(state: DamFlowState): void;
+  dispose(): void;
+}
+
+function createDamSpillwayMaterial(
+  noise: THREE.Texture,
+  baseUniforms: WaterUniforms,
+  uSpill: { value: THREE.Vector4 },
+  kind: 'sheet' | 'mist' | 'tailrace',
+): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.08, metalness: 0, transparent: true, depthWrite: kind !== 'mist' });
+  mat.blending = THREE.CustomBlending;
+  mat.blendEquation = THREE.AddEquation;
+  mat.blendSrc = THREE.OneFactor;
+  mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+  mat.blendSrcAlpha = THREE.OneFactor;
+  mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  mat.name = `dam-spill-${kind}`;
+  mat.defines = { RIVER: '', FALLS: '' };
+  mat.side = THREE.DoubleSide;
+  mat.forceSinglePass = true;
+
+  const main = fragmentMain();
+  const modeVal = kind === 'tailrace' ? '1.0' : '0.0';
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, baseUniforms, { tNoise: { value: noise }, uSpill });
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>\n${VERTEX_HEAD}\nuniform vec4 uSpill;\nattribute vec4 aFall;\nvarying vec4 vFall;\nvarying float vFallFlow;\n`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `${VERTEX_BEGIN}\nvFall = aFall;\n{\n  float spAct = ${modeVal} > 0.5 ? uSpill.y : uSpill.x;\n  vFallFlow = mix(0.35, 3.6, clamp(spAct, 0.0, 1.0));\n}\n${FALLS_BILLBOARD}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}\nuniform vec4 uSpill;\nvarying vec4 vFall;\nvarying float vFallFlow;\n`)
+      .replace('#include <map_fragment>', main)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = wRough;')
+      .replace('#include <lights_physical_pars_fragment>', WATER_LIGHTS_PARS)
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wNormal, 0.0)).xyz);')
+      .replace(
+        '#include <opaque_fragment>',
+        FRAGMENT_OUTPUT
+          .replace('vec3 wDirect = reflectedLight.directSpecular;\n', 'vec3 wDirect = reflectedLight.directSpecular * (1.0 - wSpecCut);\nfresnel *= 1.0 - wSpecCut;\n')
+          .replace(
+            'gl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n',
+            `float spGain = clamp((${modeVal} > 0.5 ? uSpill.y : uSpill.x) * 3.2, 0.0, 1.0);\nwEdge *= spGain;\ngl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n`,
+          ),
+      )
+      .replace('wTrans *= 1.0 - foam;\n', `${fallsFragment()}wTrans *= 1.0 - foam;\n`);
+  };
+  const key = `dam-spill-v1-${kind}${isPresent() ? '' : `-${era().id}`}`;
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+/**
+ * Build animated 3-bay gated spillway chutes, stilling-basin hydraulic-jump foam aprons, billowing gorge mist cards,
+ * and powerhouse draft-tube tailrace boils for every sited hydro-electric dam (`0..2` per world).
+ */
+export function createDamSpillwayRigs(
+  dams: ReadonlyArray<HydroDamSite>,
+  noise: THREE.Texture,
+  baseUniforms: WaterUniforms,
+): DamSpillwayRig[] {
+  if (dams.length === 0) return [];
+  const rigs: DamSpillwayRig[] = [];
+
+  dams.forEach((dam, di) => {
+    const dn = Math.cos(dam.heading);
+    const de = Math.sin(dam.heading);
+    const rn = -de;
+    const re = dn;
+    const spillHalfW = dam.spillHalfWidth;
+    const sillY = dam.waterLevel - 1.6;
+    const crestY = dam.crestElevation;
+    const crestHalfT = dam.kind === 'arch' ? 3.5 : 4.5;
+    const dnSlope = dam.kind === 'arch' ? 0.25 : 0.70;
+    const uCrown = damWallCenterU(dam.leftSpan, dam.rightSpan, dam.archSagitta, 0);
+    const toeU = dam.kind === 'arch' ? uCrown + crestHalfT + 0.24 * dam.wallHeight + 6 : crestHalfT + 0.68 * dam.wallHeight + 4;
+    const tailY = dam.tailwaterElevation;
+    const drop = Math.max(4, sillY - tailY);
+
+    const uSpill = { value: new THREE.Vector4(0, 0.64, -0.3, drop) };
+    const sheetMat = createDamSpillwayMaterial(noise, baseUniforms, uSpill, 'sheet');
+    const tailMat = createDamSpillwayMaterial(noise, baseUniforms, uSpill, 'tailrace');
+    const mistMat = createDamSpillwayMaterial(noise, baseUniforms, uSpill, 'mist');
+
+    const toNE = (u: number, v: number): [number, number] => [dam.north + dn * u + rn * v, dam.east + de * u + re * v];
+
+    // 1. 3-Bay Gated Ogee Spillway Chute + Stilling-Basin Hydraulic-Jump Apron (`sheetMat`).
+    const chuteBuf: FallBuffers = { ...riverBuffers(), fall: [] };
+    const nGates = 3;
+    const pierW = 1.9;
+    const nRows = 20;
+    const nCols = 7;
+    for (let gi = 0; gi < nGates; gi++) {
+      const vg = -spillHalfW + ((gi + 0.5) / nGates) * (2 * spillHalfW);
+      const bayHalfW0 = spillHalfW / nGates - pierW * 0.46;
+      const seed = (di * 17 + gi * 5.7) % 37;
+      const first = chuteBuf.pos.length / 3;
+
+      for (let r = 0; r < nRows; r++) {
+        const s = r / (nRows - 1);
+        // Once past the concrete piers (`s > 0.18`), the 3 high-velocity jets fan slightly to fill the chute!
+        const fan = 1 + 0.22 * Math.max(0, (s - 0.18) / 0.82);
+        const hw = bayHalfW0 * fan;
+        for (let c = 0; c < nCols; c++) {
+          const a = (2 * c) / (nCols - 1) - 1;
+          const vRaw = vg + a * hw;
+          const v = Math.max(-spillHalfW + 0.15, Math.min(spillHalfW - 0.15, vRaw));
+          const u0 = damWallCenterU(dam.leftSpan, dam.rightSpan, dam.archSagitta, v);
+          const uSillDn = u0 + crestHalfT + dnSlope * (crestY - sillY);
+
+          let u: number;
+          let y: number;
+          let fallen: number;
+          if (s <= 0.16) {
+            // Approach & orifice acceleration under the lifted radial Tainter gate over the ogee weir crest!
+            const q = s / 0.16;
+            u = (u0 - crestHalfT * 0.55) * (1 - q) + (uSillDn + 0.35) * q;
+            y = sillY + 0.95 * (1 - 0.35 * q * q);
+            fallen = 0.6 * q;
+          } else {
+            // Steep concrete spillway face curving into the concave toe bucket at `toeU`!
+            const t = (s - 0.16) / 0.84;
+            // Concave bucket flare over the bottom 22% of the chute:
+            const bucket = t > 0.78 ? Math.pow((t - 0.78) / 0.22, 2) : 0;
+            const yFace = sillY * (1 - t) + (tailY + 0.45) * t + 0.85 * bucket * (1 - t);
+            const uFace = u0 + crestHalfT + dnSlope * (crestY - yFace);
+            const uTargetToe = Math.max(uFace + 0.65, toeU + 2.5);
+            u = uFace + 0.62 + bucket * Math.max(0, uTargetToe - (uFace + 0.62));
+            y = yFace + 0.42;
+            fallen = Math.max(0.6, sillY + 0.6 - y);
+          }
+
+          const [north, east] = toNE(u, v);
+          chuteBuf.pos.push(east, y, -north);
+          chuteBuf.depth.push(Math.abs(a) > 0.96 ? 0.08 : 1.0);
+          chuteBuf.info.push(-a * hw, seed, hw);
+          chuteBuf.tan.push(de, -dn);
+          chuteBuf.fall.push(0, fallen, 5.2, drop);
+        }
+      }
+      for (let r = 0; r < nRows - 1; r++) {
+        for (let c = 0; c < nCols - 1; c++) {
+          const a = first + r * nCols + c;
+          const d = a + nCols;
+          chuteBuf.idx.push(a, d, a + 1, a + 1, d, d + 1);
+        }
+      }
+    }
+
+    // Churning hydraulic-jump roller & whitewater boil across the stilling-basin apron (`aFall.x = 1`).
+    {
+      const nP = 8;
+      const nQ = 9;
+      const first = chuteBuf.pos.length / 3;
+      const apronHalfW = spillHalfW * 1.15;
+      for (let p = 0; p < nP; p++) {
+        const tp = p / (nP - 1);
+        const u = toeU - 2.5 + tp * 38.0;
+        const xRim = 2 * tp - 1;
+        for (let q = 0; q < nQ; q++) {
+          const z = (2 * q) / (nQ - 1) - 1;
+          const v = z * apronHalfW;
+          const [north, east] = toNE(u, v);
+          const gH = terrainHeight(north, east);
+          const y = Math.max(tailY + 0.46, Math.min(tailY + 2.4, gH + 0.28)) + (1 - tp) * 0.35 * (1 - 0.4 * z * z);
+          const rim = 1 - Math.min(1, 0.75 * xRim * xRim + 0.9 * z * z);
+          chuteBuf.pos.push(east, y, -north);
+          chuteBuf.depth.push(Math.max(0, rim));
+          chuteBuf.info.push(-v, tp * 36.0, apronHalfW);
+          chuteBuf.tan.push(de, -dn);
+          chuteBuf.fall.push(1, drop, 6.5, 0);
+        }
+      }
+      for (let p = 0; p < nP - 1; p++) {
+        for (let q = 0; q < nQ - 1; q++) {
+          const a = first + p * nQ + q;
+          const d = a + nQ;
+          chuteBuf.idx.push(a, d, a + 1, a + 1, d, d + 1);
+        }
+      }
+    }
+
+    // 2. Powerhouse Draft-Tube Tailrace Boil (`tailMat`, active whenever turbines generate power!).
+    // Placed where the submerged draft-tube culvert discharges into the tailwater channel beside the stilling-basin toe,
+    // masked strictly against ground height so foam never appears over dry grassy gorge banks!
+    const tailBuf: FallBuffers = { ...riverBuffers(), fall: [] };
+    {
+      const yardDV = -(dam.switchyardNorth - dam.north) * de + (dam.switchyardEast - dam.east) * dn;
+      const phSide: -1 | 1 = yardDV >= 0 ? 1 : -1;
+      const nP = 7;
+      const nQ = 7;
+      const first = tailBuf.pos.length / 3;
+      const trHalfW = Math.min(5.5, spillHalfW * 0.42);
+      for (let p = 0; p < nP; p++) {
+        const tp = p / (nP - 1);
+        const u = toeU + 14.0 + tp * 28.0;
+        const vCenter = phSide * Math.min(5.0, spillHalfW * 0.35) * (1 - 0.75 * tp);
+        const xRim = 2 * tp - 1;
+        for (let q = 0; q < nQ; q++) {
+          const z = (2 * q) / (nQ - 1) - 1;
+          const v = vCenter + z * trHalfW * (1 - 0.15 * tp);
+          const [north, east] = toNE(u, v);
+          const gH = terrainHeight(north, east);
+          const inChannel = gH <= tailY + 0.65 ? 1 : Math.max(0, 1 - (gH - (tailY + 0.65)) / 0.45);
+          const y = tailY + 0.34;
+          const rim = (1 - Math.min(1, 0.72 * xRim * xRim + 0.95 * z * z)) * (1 - 0.35 * tp) * inChannel;
+          tailBuf.pos.push(east, y, -north);
+          tailBuf.depth.push(Math.max(-0.1, rim));
+          tailBuf.info.push(-z * trHalfW, tp * 28.0, trHalfW);
+          tailBuf.tan.push(de, -dn);
+          tailBuf.fall.push(1, 9, 3.8, 0);
+        }
+      }
+      for (let p = 0; p < nP - 1; p++) {
+        for (let q = 0; q < nQ - 1; q++) {
+          const a = first + p * nQ + q;
+          const d = a + nQ;
+          tailBuf.idx.push(a, d, a + 1, a + 1, d, d + 1);
+        }
+      }
+    }
+
+    // 3. Billowing Gorge Mist / Spray Plume (`mistMat`, `depthWrite = false`).
+    const mistBuf: FallBuffers = { ...riverBuffers(), fall: [] };
+    {
+      const baseSize = Math.min(26, Math.max(12, 0.45 * drop + 0.55 * spillHalfW));
+      const cards: Array<[number, number, number, number, number]> = [
+        [-spillHalfW * 0.52, toeU + 4, tailY + 0.45 * baseSize, baseSize * 0.92, 0],
+        [0, toeU + 6, tailY + 0.52 * baseSize, baseSize * 1.08, 0],
+        [spillHalfW * 0.52, toeU + 4, tailY + 0.45 * baseSize, baseSize * 0.92, 0],
+        [-spillHalfW * 0.32, toeU + 20, tailY + 0.72 * baseSize, baseSize * 1.05, 1],
+        [spillHalfW * 0.32, toeU + 22, tailY + 0.74 * baseSize, baseSize * 1.05, 1],
+        [0, toeU + 38, tailY + 0.92 * baseSize, baseSize * 1.18, 1],
+      ];
+      cards.forEach(([vOff, uOff, cy, size, kind], ci) => {
+        const [north, east] = toNE(uOff, vOff);
+        const first = mistBuf.pos.length / 3;
+        for (const [cx, cz] of [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ]) {
+          mistBuf.pos.push(east, cy, -north);
+          mistBuf.depth.push(1);
+          mistBuf.info.push(Math.max(12, drop), (di * 19 + ci * 4.3) % 31, size);
+          mistBuf.tan.push(de, -dn);
+          mistBuf.fall.push(2, cx, cz, kind);
+        }
+        mistBuf.idx.push(first, first + 1, first + 2, first + 2, first + 1, first + 3);
+      });
+    }
+
+    const buildFallGeo = (b: FallBuffers, padBounds: number): THREE.BufferGeometry => {
+      const g = riverGeometryOf(b);
+      g.setAttribute('aFall', new THREE.Float32BufferAttribute(b.fall, 4));
+      g.computeBoundingSphere();
+      if (g.boundingSphere) g.boundingSphere.radius += padBounds;
+      return g;
+    };
+
+    const chuteMesh = new THREE.Mesh(buildFallGeo(chuteBuf, 16), sheetMat);
+    chuteMesh.name = `dam-spillway-chute-${di + 1}`;
+    chuteMesh.renderOrder = 1;
+    chuteMesh.visible = false;
+
+    const tailMesh = new THREE.Mesh(buildFallGeo(tailBuf, 8), tailMat);
+    tailMesh.name = `dam-tailrace-${di + 1}`;
+    tailMesh.renderOrder = 1;
+    tailMesh.visible = true;
+
+    const mistMesh = new THREE.Mesh(buildFallGeo(mistBuf, 55), mistMat);
+    mistMesh.name = `dam-spillway-spray-${di + 1}`;
+    mistMesh.renderOrder = 2;
+    mistMesh.visible = false;
+
+    const meshes = [chuteMesh, tailMesh, mistMesh];
+    const materials = [sheetMat, tailMat, mistMat];
+
+    rigs.push({
+      id: dam.id,
+      meshes,
+      materials,
+      update(state: DamFlowState): void {
+        uSpill.value.set(state.spillFactor, state.turbineFactor, state.levelOffsetM, drop);
+        chuteMesh.visible = state.spillFactor > 0.005;
+        mistMesh.visible = state.spillFactor > 0.012;
+        tailMesh.visible = state.turbineFactor > 0.02;
+      },
+      dispose(): void {
+        for (const m of meshes) {
+          m.removeFromParent();
+          m.geometry.dispose();
+        }
+        for (const mat of materials) mat.dispose();
+      },
+    });
+  });
+
+  return rigs;
 }

@@ -48,6 +48,7 @@ import { OrographyPrefetch } from './weather/orographyPrefetch';
 import { setOrographySource } from '../physics/weather/orography/orographyField';
 import { mountainWavesOf } from '../core/weatherFields';
 import { seededModel, setSnowShift, snowShiftM, terrainHeight as worldTerrainHeight } from '../world/terrain/heightfield';
+import { catchmentFlow } from '../world/terrain/catchmentFlow';
 import { townSite } from '../world/terrain/townMask';
 import { disabled } from '../physics/damage';
 import * as THREE from 'three';
@@ -591,6 +592,7 @@ export class Simulator {
     this.liveryBaked = () => liveryBaked;
 
     await progress(0.34, 'Airport and valley');
+    catchmentFlow.setRunoffOverride(p.runoff);
     // 'flats' (no airport in the era): bare mode (accepted and ignored until the Flats package lands).
     const airport = new AirportSystem({ heightAt: terrainHeight, bare: era().world.airport === 'flats' });
     airport.init(ctx);
@@ -1977,7 +1979,18 @@ export class Simulator {
         sim.finishDemo();
         sim.advanceClock(sim.physics.lastAdvance);
         sim.ctx.simTime = sim.physics.time;
+        catchmentFlow.update(sim.physics.lastAdvance, sim.weather, sim.ctx.simTime);
         return api.summary();
+      },
+      /** Live catchment rainfall-runoff & hydro dam storage / spillway regulation hooks. */
+      hydrology: {
+        get summary() {
+          return catchmentFlow.summary;
+        },
+        setRunoff(mult: number | null) {
+          catchmentFlow.setRunoffOverride(mult);
+          return catchmentFlow.summary;
+        },
       },
       reset(id: ScenarioId) {
         // A scenario reset ends a lesson in progress ('abandoned', logged), as the menu's buttons do.

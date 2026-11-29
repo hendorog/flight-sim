@@ -27,7 +27,8 @@ import { RillSystem } from './RillSystem';
 import { rillsOn } from './rillShader';
 import { setTownSite, townSite } from './townMask';
 import { era, isPresent } from '../era/eraState';
-import { createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, type SmallRibbonChunk, type WaterUniforms } from './water';
+import { catchmentFlow, FLOW_MAP_HALF_M } from './catchmentFlow';
+import { createDamSpillwayRigs, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
 import { WorkerPool } from './workerPool';
 
 interface QualityPreset {
@@ -93,6 +94,9 @@ export class TerrainSystem implements Subsystem {
   private readonly fallMaterials: THREE.Material[] = [];
   /** Impounded hydro-dam reservoir lakes (present day, where narrow gorges with large catchments were dammed). */
   private readonly reservoirs: THREE.Mesh[] = [];
+  /** Animated hydro-dam spillway chutes, hydraulic-jump aprons, mist plumes, and powerhouse tailraces. */
+  private readonly spillways: DamSpillwayRig[] = [];
+  private readonly damFlowUniform = { value: new THREE.Vector4(1, 1, FLOW_MAP_HALF_M, 0) };
   private indices!: THREE.BufferAttribute;
   private vegetation: VegetationSystem | null = null;
   /** Boulder fields along fast water (a seeded world's only: it needs the channels' flow). */
@@ -180,6 +184,7 @@ export class TerrainSystem implements Subsystem {
     } else {
       setCorridorClearings(null);
     }
+    catchmentFlow.configureWorld(infraPlan?.dams ?? []);
     this.pool.broadcast({
       kind: 'setup',
       town: townSite(),
@@ -195,7 +200,10 @@ export class TerrainSystem implements Subsystem {
     this.material = createTerrainMaterial(this.textures, this.uniforms);
     this.depthMaterial = createTerrainDepthMaterial(this.uniforms);
     this.waterMaterial = createWaterMaterial(this.textures.noise, this.waterUniforms, false);
-    this.riverMaterial = createWaterMaterial(this.textures.noise, this.waterUniforms, true);
+    const flowUniforms: WaterUniforms = waterFlows()
+      ? { ...this.waterUniforms, uFlowMap: { value: catchmentFlow.texture }, uDamFlow: this.damFlowUniform }
+      : this.waterUniforms;
+    this.riverMaterial = createWaterMaterial(this.textures.noise, flowUniforms, true);
     this.river = new THREE.Mesh(createRiverGeometry(), this.riverMaterial);
     this.river.name = 'river';
     this.waterGroup.add(this.river);
@@ -209,8 +217,8 @@ export class TerrainSystem implements Subsystem {
     // Its falls, drawn after the rivers they pour into; the spray last, over them.
     const fallGeo = createFallGeometries();
     if (fallGeo.sheets.length) {
-      const sheetMat = createWaterMaterial(this.textures.noise, this.waterUniforms, true, 'sheet');
-      const sprayMat = createWaterMaterial(this.textures.noise, this.waterUniforms, true, 'mist');
+      const sheetMat = createWaterMaterial(this.textures.noise, flowUniforms, true, 'sheet');
+      const sprayMat = createWaterMaterial(this.textures.noise, flowUniforms, true, 'mist');
       this.fallMaterials.push(sheetMat, sprayMat);
       for (const [list, mat, order, name] of [[fallGeo.sheets, sheetMat, 1, 'falls'], [fallGeo.spray, sprayMat, 2, 'falls-spray']] as const) {
         for (const g of list) {
@@ -229,7 +237,13 @@ export class TerrainSystem implements Subsystem {
         this.reservoirs.push(m);
         this.waterGroup.add(m);
       }
+      for (const rig of createDamSpillwayRigs(infraPlan.dams, this.textures.noise, this.waterUniforms)) {
+        this.spillways.push(rig);
+        for (const m of rig.meshes) this.waterGroup.add(m);
+      }
     }
+    catchmentFlow.update(0, ctx.weather, ctx.simTime);
+    this.syncHydrologyVisuals();
     ctx.scene.add(this.root);
     this.precompileWater(ctx);
 
@@ -279,6 +293,8 @@ export class TerrainSystem implements Subsystem {
     this.waterUniforms.uTime.value += dt;
     this.waterUniforms.uSkyColor.value.copy(ctx.sky.skyColor);
     this.waterUniforms.uHazeColor.value.copy(ctx.sky.hazeColor);
+    catchmentFlow.update(dt, ctx.weather, ctx.simTime);
+    this.syncHydrologyVisuals();
     this.vegetation?.update(dt, ctx);
     this.boulders?.update(ctx.camera);
     this.rills?.update(ctx.camera);
@@ -353,7 +369,20 @@ export class TerrainSystem implements Subsystem {
     this.fallMaterials.length = 0;
     for (const m of this.reservoirs) m.geometry.dispose();
     this.reservoirs.length = 0;
+    for (const s of this.spillways) s.dispose();
+    this.spillways.length = 0;
     this.root.removeFromParent();
+  }
+
+  private syncHydrologyVisuals(): void {
+    const ds = catchmentFlow.damsState;
+    this.damFlowUniform.value.set(ds[0]?.outflowRatio ?? 1, ds[1]?.outflowRatio ?? 1, FLOW_MAP_HALF_M, catchmentFlow.summary.meanRainMmH);
+    for (let i = 0; i < ds.length; i++) {
+      const st = ds[i];
+      const resMesh = this.reservoirs[i];
+      if (resMesh) resMesh.position.y = Math.max(-1.2, Math.min(0.75, st.levelOffsetM));
+      this.spillways[i]?.update(st);
+    }
   }
 
   /** The boulder fields' counts and last rebuild time (null without them). */
