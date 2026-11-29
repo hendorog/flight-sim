@@ -10,7 +10,7 @@
 //   alert=0..1     ground rigs' action channel aInstC.x (hadrosaur head up; theropod roar; ceratopsian facing)
 //   flap=0..1      azhdarchid stroke amplitude aloft
 // Every species is drawn at its real size (roster SPECIES_REFERENCE_M; the inc-2 stubs are scaled bodies).
-//   lod=0|1|2      which LOD to draw                          strip=N   copies in the strip (0 = none)
+//   lod=0|1|2|3    which LOD to draw (3 = the close-up tier where the species has one, else LOD0)                         strip=N   copies in the strip (0 = none)
 //   t=seconds      animation time (phase and secondary motion; with freeze=1 it is the frozen instant)
 //   turn=rad/s     hero turntable rate (yaw = 90 deg + turn * t)
 //   pitch=, bank=  hero attitude, degrees (nose up +, right wing down +; checks the instance convention)
@@ -39,7 +39,7 @@ const shown: FaunaSpeciesId[] = FAUNA_SPECIES_IDS.includes(speciesParam as Fauna
 const lineupAll = !shown.every((id) => INC1.includes(id));
 const single = shown.length === 1;
 const action = params.get('action');
-const lod = Math.max(0, Math.min(2, Math.round(num('lod', 0))));
+const lod = Math.max(0, Math.min(3, Math.round(num('lod', 0))));
 const stripN = Math.max(0, Math.round(num('strip', single ? 6 : 0)));
 const turn = num('turn', 0);
 const far = num('far', 0);
@@ -182,13 +182,15 @@ void runHarness({
           const spacing = (FAUNA_SPECIES[id].rig === 'azhdarchid' ? 11.5 : 12.5) * FAUNA_SPECIES[id].defaultScale * (FAUNA_SPECIES[id].rig === 'azhdarchid' ? 1 : size);
           for (let i = 0; i < stripN; i++) slots.push({ east: (i - (stripN - 1) / 2) * spacing, north: -16, yaw: Math.PI / 2, f: i / stripN });
           const inst = createFaunaInstances(slots.length);
-          const geo = [set.lod0, set.lod1, set.lod2][lod];
+          const hero = lod === 3 ? FAUNA_SPECIES[id].buildHero?.() : undefined;
+          const geo = hero ?? [set.lod0, set.lod1, set.lod2][Math.min(2, lod)];
           const mesh = createFaunaMesh(geo, inst, mats);
+          if (hero) mesh.material = mats.detail();
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           ctx.scene.add(mesh);
           exhibits.push({ id, unit, inst, mats, slots });
-          lines.push(`${FAUNA_SPECIES[id].name}: LOD${lod} ${geo.index!.count / 3} tris (LOD0 ${set.lod0.index!.count / 3} / LOD1 ${set.lod1.index!.count / 3} / LOD2 ${set.lod2.index!.count / 3}), x${FAUNA_SPECIES[id].defaultScale}`);
+          lines.push(`${FAUNA_SPECIES[id].name}: ${hero ? 'HERO' : `LOD${Math.min(2, lod)}`} ${geo.index!.count / 3} tris (LOD0 ${set.lod0.index!.count / 3} / LOD1 ${set.lod1.index!.count / 3} / LOD2 ${set.lod2.index!.count / 3}), x${FAUNA_SPECIES[id].defaultScale}`);
         }
         // The strip runs from left to right in phase; north = -16 puts it nearer the camera than the hero row.
         const label = document.createElement('div');

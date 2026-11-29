@@ -33,6 +33,11 @@ export interface RigVertex {
   limb: number;
   chord: number;
   color: RGB;
+  /**
+   * Close-up tier only: the skin's scale size, m (the detail material's relief, faunaMaterial.ts FAUNA_DETAIL);
+   * 0 = smooth, wet surfaces (eye, mouth, teeth). Parts that never set it leave the geometry without aSkin.
+   */
+  skin?: number;
 }
 
 /** What an attribute callback knows about a vertex. */
@@ -55,10 +60,13 @@ export class RigMesh {
   private readonly bone: number[] = [];
   private readonly boneW: number[] = [];
   private readonly rig: number[] = [];
+  private readonly skin: number[] = [];
+  private skinUsed = false;
   private readonly index: number[] = [];
 
   /** Add a grid part. `uv` of the grid is ignored; `attr` assigns bone, weight, limb coordinates and colour. */
-  add(spec: GridSpec, attr: AttributeFn): void {
+  add(spec: GridSpec | CappedSpec, attr: AttributeFn): void {
+    const capped = spec as CappedSpec;
     const g = gridGeometry(spec);
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
@@ -70,12 +78,14 @@ export class RigMesh {
       const j = k % spec.cols;
       info.p.set(p.getX(k), p.getY(k), p.getZ(k));
       info.n.set(n.getX(k), n.getY(k), n.getZ(k));
-      info.u = spec.rows > 1 ? i / (spec.rows - 1) : 0;
+      if (capped.normalAt) capped.normalAt(i, info.n);
+      info.u = capped.rowU ? capped.rowU(i) : spec.rows > 1 ? i / (spec.rows - 1) : 0;
       info.v = spec.cols > 1 ? j / (spec.cols - 1) : 0;
       out.bone = 0;
       out.w = 1;
       out.limb = 0;
       out.chord = 0;
+      out.skin = undefined;
       attr(info, out);
       this.pos.push(info.p.x, info.p.y, info.p.z);
       this.nrm.push(info.n.x, info.n.y, info.n.z);
@@ -83,10 +93,44 @@ export class RigMesh {
       this.bone.push(out.bone);
       this.boneW.push(out.w);
       this.rig.push(out.limb, out.chord);
+      if (out.skin !== undefined) this.skinUsed = true;
+      this.skin.push(out.skin ?? 0.012);
     }
     const idx = g.getIndex()!;
     for (let k = 0; k < idx.count; k++) this.index.push(base + idx.getX(k));
     g.dispose();
+  }
+
+  /**
+   * Add an indexed triangle mesh (a sculpted skin: sculpt.ts meshSculpt). `attr` sees each vertex's rest position
+   * and normal, with u = its region tag (an integer) and v = 0.
+   */
+  addMesh(positions: Float32Array, normals: Float32Array, index: ArrayLike<number>, attr: AttributeFn, tags?: ArrayLike<number>): void {
+    const base = this.pos.length / 3;
+    const info: VertexInfo = { p: new THREE.Vector3(), n: new THREE.Vector3(), u: 0, v: 0 };
+    const out: RigVertex = { bone: 0, w: 1, limb: 0, chord: 0, color: [0.1, 0.1, 0.1] };
+    const count = positions.length / 3;
+    for (let k = 0; k < count; k++) {
+      info.p.set(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]);
+      info.n.set(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]);
+      info.u = tags ? tags[k] : 0;
+      info.v = 0;
+      out.bone = 0;
+      out.w = 1;
+      out.limb = 0;
+      out.chord = 0;
+      out.skin = undefined;
+      attr(info, out);
+      this.pos.push(info.p.x, info.p.y, info.p.z);
+      this.nrm.push(info.n.x, info.n.y, info.n.z);
+      this.col.push(out.color[0], out.color[1], out.color[2]);
+      this.bone.push(out.bone);
+      this.boneW.push(out.w);
+      this.rig.push(out.limb, out.chord);
+      if (out.skin !== undefined) this.skinUsed = true;
+      this.skin.push(out.skin ?? 0.012);
+    }
+    for (let k = 0; k < index.length; k++) this.index.push(base + index[k]);
   }
 
   get triangles(): number {
@@ -101,6 +145,7 @@ export class RigMesh {
     g.setAttribute('aBone', new THREE.Float32BufferAttribute(this.bone, 1));
     g.setAttribute('aBoneW', new THREE.Float32BufferAttribute(this.boneW, 1));
     g.setAttribute('aRig', new THREE.Float32BufferAttribute(this.rig, 2));
+    if (this.skinUsed) g.setAttribute('aSkin', new THREE.Float32BufferAttribute(this.skin, 1));
     g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.index, 1) : new THREE.Uint16BufferAttribute(this.index, 1));
     g.computeBoundingBox();
     g.computeBoundingSphere();
@@ -205,6 +250,84 @@ export function tubeSpec(path: RigPath, radius: (t: number) => readonly [number,
     cols,
     upRef,
   );
+}
+
+/** A grid with end caps (capSweep): the row -> part coordinate map and the pole normals. */
+export interface CappedSpec extends GridSpec {
+  /** The part coordinate u (0..1) of row i: the cap rows keep their end's u, so limb coordinates are unchanged. */
+  rowU(i: number): number;
+  /** Replace the normal of a cap pole vertex (row i) with the cap's axis; other rows are left alone. */
+  normalAt(i: number, n: THREE.Vector3): void;
+}
+
+/**
+ * Close the open ends of a swept tube (sweepGeometry, loftSpec, tubeSpec): each end ring gets a short dome of extra
+ * rows that converges to a pole on the sweep's axis, so the tube is watertight (an open snout or toe tip shows the
+ * sky through the head or foot close up). The dome bulges out by `depth` x the ring's mean radius; small rings get
+ * fewer rows. The rows are part of the one grid, so the normals stay smooth across the joint.
+ */
+export function capSweep(spec: GridSpec, ends: { start?: boolean; end?: boolean } = { start: true, end: true }, depth = 0.6): CappedSpec {
+  const { rows, cols } = spec;
+  const ring = cols - 1;
+  const tmp = new THREE.Vector3();
+  interface Cap {
+    c: THREE.Vector3;
+    d: THREE.Vector3;
+    r: number;
+    k: number;
+  }
+  const make = (row: number, inner: number): Cap => {
+    const c = new THREE.Vector3();
+    const ci = new THREE.Vector3();
+    for (let j = 0; j < ring; j++) {
+      spec.position(row, j, tmp);
+      c.add(tmp);
+      spec.position(inner, j, tmp);
+      ci.add(tmp);
+    }
+    c.multiplyScalar(1 / ring);
+    ci.multiplyScalar(1 / ring);
+    let r = 0;
+    for (let j = 0; j < ring; j++) {
+      spec.position(row, j, tmp);
+      r += tmp.distanceTo(c);
+    }
+    r /= ring;
+    const d = c.clone().sub(ci);
+    if (d.lengthSq() < 1e-12) d.set(1, 0, 0);
+    d.normalize();
+    return { c, d, r, k: r > 0.12 ? 3 : r > 0.035 ? 2 : 1 };
+  };
+  const a = ends.start ? make(0, Math.min(1, rows - 1)) : null;
+  const b = ends.end ? make(rows - 1, Math.max(0, rows - 2)) : null;
+  const ka = a ? a.k : 0;
+  const kb = b ? b.k : 0;
+  const total = rows + ka + kb;
+  // Dome ring m of a cap (1..k; k = the pole) from the end ring vertex p.
+  const dome = (cap: Cap, row: number, m: number, j: number, out: THREE.Vector3): void => {
+    const th = (m / cap.k) * (Math.PI / 2);
+    spec.position(row, j, out);
+    out.sub(cap.c).multiplyScalar(m === cap.k ? 0 : Math.cos(th)).add(cap.c).addScaledVector(cap.d, depth * cap.r * Math.sin(th));
+  };
+  return {
+    rows: total,
+    cols,
+    wrap: spec.wrap,
+    flip: spec.flip,
+    position(i, j, out) {
+      if (i < ka) dome(a!, 0, ka - i, j, out);
+      else if (i >= ka + rows) dome(b!, rows - 1, i - ka - rows + 1, j, out);
+      else spec.position(i - ka, j, out);
+    },
+    rowU(i) {
+      const r = Math.min(rows - 1, Math.max(0, i - ka));
+      return rows > 1 ? r / (rows - 1) : 0;
+    },
+    normalAt(i, n) {
+      if (a && i === 0) n.copy(a.d);
+      else if (b && i === total - 1) n.copy(b.d);
+    },
+  };
 }
 
 /**

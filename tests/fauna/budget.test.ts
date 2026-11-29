@@ -16,6 +16,7 @@ import { FAUNA_PRESETS, TERRAIN_CALLS_PER_FRAME } from '../../src/world/fauna/pr
 import { ROSTERS } from '../../src/world/fauna/roster';
 import { makeThermalCore } from '../../src/physics/weather/thermals';
 import { FAUNA_STRIDE } from '../../src/world/fauna/types';
+import { hasHero } from '../../src/world/fauna/heroBuild';
 import { setEra } from '../../src/world/era/eraState';
 
 // The Cretaceous world (terrain with the volcano, environment, flora): createFaunaSystem's era only picks the roster.
@@ -171,8 +172,10 @@ describe('fauna budget', () => {
 
   it('never reallocates its buffers (quality changes only change counts)', () => {
     const { sys, ctx } = build('ultra');
-    const draws = (sys as unknown as { draws: { lod: { array: Float32Array; buffer: unknown }[]; caster: { array: Float32Array; buffer: unknown } }[] }).draws;
-    const before = draws.flatMap((d) => [...d.lod, d.caster].map((x) => [x.array, x.buffer]));
+    type Buf = { array: Float32Array; buffer: unknown };
+    const draws = (sys as unknown as { draws: { lod: Buf[]; caster: Buf; hero: Buf | null }[] }).draws;
+    const bufs = (): unknown[][] => draws.flatMap((d) => [...d.lod, d.caster, ...(d.hero ? [d.hero] : [])].map((x) => [x.array, x.buffer]));
+    const before = bufs();
     const meshes = sys.root.children.length;
     for (const q of ['low', 'medium', 'high', 'ultra', 'low', 'high'] as QualityLevel[]) {
       ctx.events.emit('qualityChanged', { quality: q });
@@ -183,7 +186,7 @@ describe('fauna budget', () => {
       }
       expect(sys.flyers.count()).toBeLessThanOrEqual(FAUNA_PRESETS[q].flyers);
     }
-    const after = draws.flatMap((d) => [...d.lod, d.caster].map((x) => [x.array, x.buffer]));
+    const after = bufs();
     expect(after.length).toBe(before.length);
     after.forEach((p, k) => {
       expect(p[0]).toBe(before[k][0]);
@@ -191,9 +194,10 @@ describe('fauna budget', () => {
     });
     expect(sys.root.children.length).toBe(meshes);
     expect(sys.stats.reallocs).toBe(0);
-    // Every roster species (7 in inc 2) x (3 LODs + 1 caster).
-    expect(meshes).toBe(new Set(ROSTERS.cretaceous.entries.map((e) => e.species)).size * 4);
-    expect(meshes).toBe(28);
+    // Every roster species (7 in inc 2) x (3 LODs + 1 caster), and the close-up tier of those that have one (T. rex).
+    const species = [...new Set(ROSTERS.cretaceous.entries.map((e) => e.species))];
+    expect(meshes).toBe(species.length * 4 + species.filter((sp) => hasHero(sp)).length);
+    expect(meshes).toBe(29);
   });
 
   it('soaks 10k frames without NaN, whatever dt it is given', () => {

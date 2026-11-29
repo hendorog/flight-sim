@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { sweepGeometry, type GridSpec } from '../../../render/aircraft/geometry';
 import {
+  capSweep,
   chainWeight,
   clampAlbedo,
   identityFold,
@@ -41,7 +42,7 @@ import { BONE, type CreatureMeshSet, type SpeciesRender } from '../types';
 export const TYRANNOSAURUS_LENGTH_M = 12.3;
 
 // Spine (section centre line), x forward, y up. Tail tip (-7.3) to snout tip (5.0) = 12.3 m.
-const SPINE: Vec3[] = [
+export const SPINE: Vec3[] = [
   [-7.3, 2.5, 0],
   [-6.0, 2.82, 0],
   [-4.5, 3.14, 0],
@@ -60,7 +61,7 @@ const SPINE: Vec3[] = [
 
 // Section by station x: halfWidth, halfTop, halfBottom (the full head: skull and lower jaw), superellipse exponent,
 // halfBottom of the skull alone (LOD0, where the lower jaw is its own loft).
-const SECTION = new Profile([
+export const SECTION = new Profile([
   [-7.3, 0.02, 0.02, 0.02, 2.0, 0.02],
   [-6.6, 0.07, 0.11, 0.11, 2.1, 0.11],
   [-5.5, 0.15, 0.23, 0.24, 2.2, 0.24],
@@ -80,12 +81,12 @@ const SECTION = new Profile([
 ]);
 
 // Joints along the spine (station x): child bone, blend half-width.
-const SPINE_JOINTS_TAIL: Joint[] = [
+export const SPINE_JOINTS_TAIL: Joint[] = [
   { at: -1.2, bone: BONE.tail1, blend: 0.5 },
   { at: -3.2, bone: BONE.tail2, blend: 0.55 },
   { at: -5.0, bone: BONE.tail3, blend: 0.5 },
 ];
-const SPINE_JOINTS_FRONT: Joint[] = [
+export const SPINE_JOINTS_FRONT: Joint[] = [
   { at: 1.0, bone: BONE.spine1, blend: 0.5 },
   { at: 2.1, bone: BONE.spine2, blend: 0.45 },
   { at: 2.75, bone: BONE.neck1, blend: 0.25 },
@@ -94,18 +95,18 @@ const SPINE_JOINTS_FRONT: Joint[] = [
 ];
 
 /** The jaw joint (body xy): the lower jaw (BONE.jaw) opens about it. */
-const JAW_PIVOT: Vec3 = [3.72, 3.18, 0];
+export const JAW_PIVOT: Vec3 = [3.72, 3.18, 0];
 /** Maximum roar gape (poses/theropod.ts opens the jaw this far at flap = 1), rad. */
 export const TYRANNOSAURUS_ROAR_GAPE = 35 * (Math.PI / 180);
 
 // Hind limb (right side; the left mirrors z): hip joint -> knee -> ankle -> ball of the foot -> toe tip. The
 // pose solves the stance with these joints (poses/theropod.ts), so the path passes through them exactly.
-const HIP: Vec3 = [0.05, 3.0, 0.64];
-const KNEE: Vec3 = [0.45, 1.75, 0.72];
-const ANKLE: Vec3 = [-0.15, 0.62, 0.66];
-const BALL: Vec3 = [0.15, 0.1, 0.66];
-const TOE: Vec3 = [0.78, 0.085, 0.66];
-const HIND: Vec3[] = [HIP, [0.28, 2.38, 0.72], KNEE, [0.16, 1.18, 0.7], ANKLE, [0.0, 0.36, 0.66], BALL, [0.46, 0.09, 0.66], TOE];
+export const HIP: Vec3 = [0.05, 3.0, 0.64];
+export const KNEE: Vec3 = [0.45, 1.75, 0.72];
+export const ANKLE: Vec3 = [-0.15, 0.62, 0.66];
+export const BALL: Vec3 = [0.15, 0.1, 0.66];
+export const TOE: Vec3 = [0.78, 0.085, 0.66];
+export const HIND: Vec3[] = [HIP, [0.28, 2.38, 0.72], KNEE, [0.16, 1.18, 0.7], ANKLE, [0.0, 0.36, 0.66], BALL, [0.46, 0.09, 0.66], TOE];
 
 /**
  * The hind-limb joints the theropod pose solves (body xy, right side; uSub[3..5] = knee, ankle, ball): the hip
@@ -119,11 +120,17 @@ export const TYRANNOSAURUS_HIND = Object.freeze({
   toe: Object.freeze([TOE[0], TOE[1]] as const),
 });
 
+/**
+ * The limb ends left open because they are buried inside the body (the hips and shoulders, right side; the left
+ * mirrors z): every other end is capped (capSweep), so the near tiers are watertight (tests/fauna/watertight.test.ts).
+ */
+export const TYRANNOSAURUS_BURIED_ENDS: readonly Vec3[] = Object.freeze([[0.05, 3.0, 0.64], [2.2, 2.6, 0.55]] as Vec3[]);
+
 // Arms (right side): shoulder -> elbow -> wrist -> the two fingers' tips.
-const SHOULDER: Vec3 = [2.2, 2.6, 0.55];
-const ELBOW: Vec3 = [2.38, 2.32, 0.66];
-const WRIST: Vec3 = [2.56, 2.26, 0.64];
-const ARM: Vec3[] = [SHOULDER, ELBOW, WRIST, [2.72, 2.14, 0.6]];
+export const SHOULDER: Vec3 = [2.2, 2.6, 0.55];
+export const ELBOW: Vec3 = [2.38, 2.32, 0.66];
+export const WRIST: Vec3 = [2.56, 2.26, 0.64];
+export const ARM: Vec3[] = [SHOULDER, ELBOW, WRIST, [2.72, 2.14, 0.6]];
 
 const mirror = (p: Vec3, s: number): Vec3 => [p[0], p[1], p[2] * s];
 
@@ -169,20 +176,21 @@ export function tyrannosaurusSubJoints(): Float32Array {
 
 // Colours (linear albedo). Darker than the Edmontosaurus, with warmer flanks and a strongly pale belly, so the
 // predator separates from the herd and from the olive marsh.
-const BACK: RGB = [0.04, 0.032, 0.02];
-const BAND: RGB = [0.025, 0.021, 0.017];
-const FLANK: RGB = [0.095, 0.06, 0.035];
-const BELLY: RGB = [0.2, 0.18, 0.13];
-const BROW: RGB = [0.03, 0.026, 0.021];
-const MOUTH: RGB = [0.1, 0.03, 0.027];
-const TEETH: RGB = [0.155, 0.148, 0.12];
-const CLAW: RGB = [0.03, 0.028, 0.025];
-const EYE: RGB = [0.06, 0.04, 0.015];
+export const BACK: RGB = [0.04, 0.032, 0.02];
+export const BAND: RGB = [0.025, 0.021, 0.017];
+export const FLANK: RGB = [0.095, 0.06, 0.035];
+export const BELLY: RGB = [0.2, 0.18, 0.13];
+export const BROW: RGB = [0.03, 0.026, 0.021];
+export const MOUTH: RGB = [0.1, 0.03, 0.027];
+export const TEETH: RGB = [0.155, 0.148, 0.12];
+export const CLAW: RGB = [0.03, 0.028, 0.025];
+export const EYE: RGB = [0.06, 0.04, 0.015];
 
-function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, spineY: number): RGB {
+export function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, spineY: number, flankDark = 0): RGB {
   // Countershading: pale where the surface faces down and below the flank midline; warm flanks between.
+  // flankDark (the close-up tier) keeps sideways-facing skin low on the body dark (the thigh and arms' surroundings).
   const rel = (p.y - spineY) / Math.max(0.1, sectionBottom);
-  const below = smoothstep(0.0, -0.75, rel);
+  const below = smoothstep(0.0, -0.75, rel) * (1 - flankDark * smoothstep(0.35, 0.85, Math.abs(n.z)));
   const down = smoothstep(0.15, -0.6, n.y);
   let c = mixRGB(BACK, FLANK, smoothstep(0.55, -0.1, n.y) * 0.8);
   c = mixRGB(c, BELLY, Math.max(below * 0.85, down));
@@ -199,7 +207,7 @@ function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, s
 }
 
 /** The spine parameter at station x (the spine is monotone in x). */
-function spineT(spine: RigPath, x: number, tmp: THREE.Vector3): number {
+export function spineT(spine: RigPath, x: number, tmp: THREE.Vector3): number {
   let lo = 0;
   let hi = 1;
   for (let i = 0; i < 20; i++) {
@@ -280,9 +288,11 @@ export function buildTyrannosaurus(which: LodName): BuiltLod {
   const spine = new RigPath(SPINE);
   const tmp = new THREE.Vector3();
   const jawLoft = L.jaw !== null;
+  // Watertight ends (capSweep) on every tier but the far one (seen only from kilometres; 80-triangle budget).
+  const cap = (g: GridSpec, ends?: { start?: boolean; end?: boolean }): GridSpec => (which === 'lod2' ? g : capSweep(g, ends));
 
   // Body loft.
-  mesh.add(bodyLoft(spine, L.stations, L.cols, !jawLoft), (info, out) => {
+  mesh.add(cap(bodyLoft(spine, L.stations, L.cols, !jawLoft)), (info, out) => {
     const x = info.p.x;
     if (x < 0) chainWeight(-x, BONE.root, SPINE_JOINTS_TAIL.map((j) => ({ ...j, at: -j.at })), out);
     else chainWeight(x, BONE.root, SPINE_JOINTS_FRONT, out);
@@ -337,7 +347,7 @@ export function buildTyrannosaurus(which: LodName): BuiltLod {
       L.jaw[1],
       new THREE.Vector3(0, 1, 0),
     );
-    mesh.add(spec, (info, out) => {
+    mesh.add(cap(spec), (info, out) => {
       const x = info.p.x;
       out.bone = BONE.jaw;
       out.w = smoothstep(JAW_PIVOT[0] - 0.15, JAW_PIVOT[0] + 0.12, x);
@@ -370,7 +380,7 @@ export function buildTyrannosaurus(which: LodName): BuiltLod {
     const len = path.length;
     const k = L.stick ? 0.75 : 1;
     const [rows, cols] = L.leg;
-    mesh.add(tubeSpec(path, (t) => (L.stick ? [Math.max(0.12, 0.42 * (1 - t)) * k, Math.max(0.07, 0.55 * (1 - t))] : [legR.at(t, 1), legR.at(t, 2)]), rows, cols), (info, out) => {
+    mesh.add(cap(tubeSpec(path, (t) => (L.stick ? [Math.max(0.12, 0.42 * (1 - t)) * k, Math.max(0.07, 0.55 * (1 - t))] : [legR.at(t, 1), legR.at(t, 2)]), rows, cols), { end: true }), (info, out) => {
       const s = info.u * len;
       out.bone = bone;
       out.w = 0.3 + 0.7 * smoothstep(0, 0.7, s);
@@ -401,7 +411,7 @@ export function buildTyrannosaurus(which: LodName): BuiltLod {
     const arm = (side: number, bone: number): void => {
       const path = new RigPath(ARM.map((p) => mirror(p, side)));
       const len = path.length;
-      mesh.add(tubeSpec(path, (t) => [armR.at(t, 1), armR.at(t, 2)], armSpec[0], armSpec[1]), (info, out) => {
+      mesh.add(cap(tubeSpec(path, (t) => [armR.at(t, 1), armR.at(t, 2)], armSpec[0], armSpec[1]), { end: true }), (info, out) => {
         const s = info.u * len;
         out.bone = bone;
         out.w = 0.4 + 0.6 * smoothstep(0, 0.2, s);

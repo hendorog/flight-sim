@@ -8,6 +8,8 @@
 //   trex-scale       the C172 40 m from the T. rex (paused), from a chase-like camera behind both
 //   trex-charge      the default boot, 3 s into the charge: a camera above and behind the T. rex, the stampede ahead
 //   trex-G2, -G3     the default boot, cockpit, at FIRST_MINUTE_FRAMES G2 / G3 (the brain's state in the label)
+//   trex-near-12/25  in the sim, a camera 12 / 25 m off the T. rex's left at head height (the close-up tier: waits
+//                    for its worker build, then pauses); the label says which tier drew it
 
 const DEV = 'dev/fauna.html?species=tyrannosaurus&freeze=1&t=1.3';
 // The hero stands at (0, 0) facing east on ground 120 m (dev/fauna.ts); cam / look are north, east, up.
@@ -57,6 +59,33 @@ const CHARGE = `${REX}
   for (let k = 0; k < H.size[h]; k++) if (H.speed[h * H.memberCap + k] > 2) running++;
   return { label: ' t ' + sim.summary().time.toFixed(1) + ': ' + r.state + ' ' + r.speed + ' m/s, herd ' + Math.round(d) + ' m, fleeing ' + H.fleeing[h] + ', running ' + running, rex: r, running };`;
 
+/**
+ * A camera `dist` m off the T. rex's left at head height, looking at its head; waits for the close-up tier. With
+ * `lod0` the close-up tier is switched off first (the same view at LOD0, for comparison).
+ */
+const NEAR = (dist, lod0 = false, noCaster = false) => `${REX}
+  await until(() => i >= 0, 20000);
+  const place = () => {
+    const r = rex();
+    const fn = Math.cos(r.yaw), fe = Math.sin(r.yaw), ln = Math.sin(r.yaw), le = -Math.cos(r.yaw);
+    const hn = r.n + 3.6 * fn, he = r.e + 3.6 * fe;
+    sim.setFixedCamera([hn + ${dist} * ln + 0.35 * ${dist} * fn, he + ${dist} * le + 0.35 * ${dist} * fe, r.h + 3.9], [hn, he, r.h + 3.2]);
+    return r;
+  };
+  place();
+  const rexDraw = () => (f.draws || []).find((d) => d.species === 'tyrannosaurus');
+  const built = await until(() => rexDraw() && rexDraw().heroState >= 2, 30000);
+  if (${lod0}) rexDraw().heroState = 3;
+  if (${noCaster}) rexDraw().caster.mesh.castShadow = false;
+  await sleep(200);
+  const r = place();
+  await sleep(250);
+  sim.pause(true);
+  await sleep(900);
+  const d = rexDraw();
+  const tier = d && d.hero && d.hero.count > 0 ? 'close-up' : d && d.lod[0].count > 0 ? 'LOD0' : 'other';
+  return { label: ' (' + tier + (built ? '' : ', close-up not built') + ', ' + r.state + ')', rex: r, tier };`;
+
 const frame = (h, id) => `${REX}
   const res = await (async () => { ${h.AT_FRAME(id)} })();
   const r = rex();
@@ -81,5 +110,16 @@ export default function shots(h) {
     { name: 'trex-charge', label: 'T. rex charge and the stampede (default boot)', page: h.DEFAULT_BOOT, evalJs: h.timed(CHARGE), wait: 0 },
     { name: 'trex-G2', label: 'G2 (default boot, cockpit)', page: h.DEFAULT_BOOT, evalJs: h.timed(frame(h, 'G2')), wait: 0 },
     { name: 'trex-G3', label: 'G3 (default boot, cockpit)', page: h.DEFAULT_BOOT, evalJs: h.timed(frame(h, 'G3')), wait: 0 },
+    { name: 'trex-near-12', label: 'T. rex at 12 m in the sim, paused', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(12)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-25', label: 'T. rex at 25 m in the sim, paused', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(25)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-6', label: 'T. rex head at 6 m in the sim, paused', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(6)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-3', label: 'T. rex head at 3 m in the sim, paused', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(3)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-3-lod0', label: 'T. rex head at 3 m, LOD0 (comparison)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(3, true)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-r6', label: 'T. rex head at 6 m from its right (sunlit side)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(-6)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-r6-nocaster', label: 'T. rex head at 6 m from its right, no shadow caster (self-shadow check)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(-6, false, true)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-6-lod0', label: 'T. rex head at 6 m, LOD0 (comparison)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(6, true)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-12-lod0', label: 'T. rex at 12 m, LOD0 (comparison)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(12, true)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-85', label: 'T. rex at ~90 m (just inside the close-up range)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(85)), wait: 0, timeout: 120000 },
+    { name: 'trex-near-85-lod0', label: 'T. rex at ~90 m, LOD0 (the switch)', page: `${h.CRET}&tod=10.5&ui=0`, evalJs: h.timed(NEAR(85, true)), wait: 0, timeout: 120000 },
   ];
 }

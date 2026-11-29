@@ -243,6 +243,87 @@ iblIrradiance += getIBLIrradiance( geometryNormal );
 #endif
 `;
 
+// Close-up skin (FAUNA_DETAIL, the hero tier): relief and colour from the rest-pose position, so the pattern rides
+// on the skin as it moves. Two layers of a 3D cellular pattern sized by aSkin (the scale size, m): pebbly scales
+// (domed cells with grooves between) and a coarser network of creases (x 5). Each layer fades out as its cells
+// shrink toward a pixel (no shimmer), and with them the whole effect by ~60 m. aSkin = 0 marks smooth, wet
+// surfaces (eye, mouth, teeth): no relief, and a glossy roughness.
+const DETAIL_VERTEX_GLSL = /* glsl */ `
+attribute float aSkin;
+varying vec3 vFaunaRest;
+varying float vFaunaSkin;
+`;
+
+const DETAIL_FRAGMENT_GLSL = /* glsl */ `
+varying vec3 vFaunaRest;
+varying float vFaunaSkin;
+float fSkinH;
+vec3 faunaHash3(vec3 p) {
+  p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
+  return fract(sin(p) * 43758.5453123);
+}
+// Cellular noise: (F1, F2 distances, the nearest cell's id hash).
+vec3 faunaCells(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  float f1 = 8.0;
+  float f2 = 8.0;
+  float id = 0.0;
+  for (int k = -1; k <= 1; k++)
+    for (int j = -1; j <= 1; j++)
+      for (int n = -1; n <= 1; n++) {
+        vec3 g = vec3(float(n), float(j), float(k));
+        vec3 o = faunaHash3(i + g);
+        vec3 r = g + 0.15 + 0.7 * o - f;
+        float d = dot(r, r);
+        if (d < f1) { f2 = f1; f1 = d; id = o.x; }
+        else if (d < f2) f2 = d;
+      }
+  return vec3(sqrt(f1), sqrt(f2), id);
+}
+void faunaDetail(inout vec3 albedo) {
+  fSkinH = 0.0;
+  float size = vFaunaSkin;
+  if (size < 0.0005) return;
+  vec3 p = vFaunaRest;
+  float px = length(fwidth(p)) + 1e-6;
+  // Each layer fades in only once its cells span several pixels.
+  float aS = smoothstep(3.0, 7.0, size / px);
+  float aF = smoothstep(3.0, 7.0, 4.0 * size / px);
+  float tone = 1.0;
+  // Pebbly scales: low domes, soft seams between them.
+  if (aS > 0.0) {
+    vec3 c = faunaCells(p / size);
+    float edge = c.y - c.x;
+    float dome = 1.0 - smoothstep(0.1, 0.9, c.x);
+    float seam = 1.0 - smoothstep(0.0, 0.22, edge);
+    fSkinH += aS * size * (0.12 * dome - 0.05 * seam);
+    tone *= mix(1.0, (0.9 + 0.18 * c.z) * (1.0 - 0.12 * seam) * (0.96 + 0.08 * dome), aS);
+  }
+  // Soft creases between groups of scales (skin folding over the muscles).
+  if (aF > 0.0) {
+    vec3 c = faunaCells(p / (4.0 * size) + 17.3);
+    float crease = 1.0 - smoothstep(0.0, 0.18, c.y - c.x);
+    fSkinH -= aF * size * 0.16 * crease;
+    tone *= mix(1.0, (1.0 - 0.1 * crease) * (0.95 + 0.1 * c.z), aF);
+  }
+  albedo *= tone;
+}
+vec3 faunaBumpNormal(vec3 surfPos, vec3 surfNorm, float faceDir) {
+  vec2 dH = vec2(dFdx(fSkinH), dFdy(fSkinH));
+  vec3 sx = dFdx(surfPos);
+  vec3 sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, surfNorm);
+  vec3 r2 = cross(surfNorm, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
+  vec3 n = normalize(abs(det) * surfNorm - grad);
+  // Never tip the relief past 60 degrees from the surface (grazing views would go black).
+  float c = dot(n, surfNorm);
+  return c > 0.5 ? n : normalize(mix(surfNorm, n, 0.5 / max(1e-3, 1.0 - c + 0.5)));
+}
+`;
+
 const SKIN_GLSL = /* glsl */ `
 void faunaSkin() {
   faunaPose();
@@ -318,6 +399,11 @@ export interface FaunaUniforms {
 
 export interface FaunaMaterials {
   material: THREE.MeshStandardMaterial;
+  /**
+   * The close-up tier's material (built on first call): the same animated material with FAUNA_DETAIL, which reads
+   * the geometry's aSkin (scale size, m) and adds the skin's relief and its colour variation in the fragment stage.
+   */
+  detail(): THREE.MeshStandardMaterial;
   depth: THREE.MeshDepthMaterial;
   /** Shared by both materials: set uTime each frame (seconds; drives only secondary motion). */
   uniforms: FaunaUniforms;
@@ -361,29 +447,43 @@ export function createFaunaMaterials(id: FaunaSpeciesId, set: CreatureMeshSet): 
   const defines = faunaDefines(rig);
   const vertex = faunaVertexGLSL(rig);
 
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
-  material.name = `fauna-${id}`;
-  material.defines = { ...defines };
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${vertex}`)
-      .replace(
-        '#include <beginnormal_vertex>',
-        'faunaSkin();\nvec3 objectNormal = fWorldN;\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(tangent.xyz);\n#endif',
-      )
-      .replace('#include <begin_vertex>', 'vec3 transformed = fWorldP;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFaunaTint;')
-      // MSAA shades a pixel once at its centre even when only a sample of a sub-pixel triangle covers it, so the
-      // vertex colours are extrapolated there: on far (LOD1/LOD2) animals a dark-patterned facet extrapolates
-      // to a negative albedo, which the tone map shows as a pure black or deep-blue speck (fauna-across-the-
-      // landscape review: the specks vanish with MSAA off, and a float render of the same frame has none). Clamp.
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vFaunaTint;\ndiffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0);')
-      .replace('#include <lights_physical_fragment>', SKIN_SPECULAR)
-      .replace('#include <lights_fragment_maps>', SKIN_IBL);
+  const make = (detail: boolean): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+    m.name = detail ? `fauna-${id}-detail` : `fauna-${id}`;
+    m.defines = detail ? { ...defines, FAUNA_DETAIL: 1 } : { ...defines };
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${vertex}\n${detail ? DETAIL_VERTEX_GLSL : ''}`)
+        .replace(
+          '#include <beginnormal_vertex>',
+          `faunaSkin();\n${detail ? 'vFaunaRest = position;\nvFaunaSkin = aSkin;\n' : ''}vec3 objectNormal = fWorldN;\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(tangent.xyz);\n#endif`,
+        )
+        .replace('#include <begin_vertex>', 'vec3 transformed = fWorldP;');
+      let frag = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vFaunaTint;\n${detail ? DETAIL_FRAGMENT_GLSL : ''}`)
+        // MSAA shades a pixel once at its centre even when only a sample of a sub-pixel triangle covers it, so the
+        // vertex colours are extrapolated there: on far (LOD1/LOD2) animals a dark-patterned facet extrapolates
+        // to a negative albedo, which the tone map shows as a pure black or deep-blue speck (fauna-across-the-
+        // landscape review: the specks vanish with MSAA off, and a float render of the same frame has none). Clamp.
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>\ndiffuseColor.rgb *= vFaunaTint;\n${detail ? 'faunaDetail(diffuseColor.rgb);\n' : ''}diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0);`,
+        )
+        .replace('#include <lights_physical_fragment>', SKIN_SPECULAR)
+        .replace('#include <lights_fragment_maps>', SKIN_IBL);
+      if (detail)
+        frag = frag
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.32, roughnessFactor, smoothstep(0.0005, 0.002, vFaunaSkin));')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = faunaBumpNormal(-vViewPosition, normal, faceDirection);');
+      shader.fragmentShader = frag;
+    };
+    m.customProgramCacheKey = () => `fauna-v2-${rig}${detail ? '-detail-v2' : ''}`;
+    return m;
   };
-  material.customProgramCacheKey = () => `fauna-v2-${rig}`;
+  const material = make(false);
+  let detailMaterial: THREE.MeshStandardMaterial | null = null;
+  const detail = (): THREE.MeshStandardMaterial => (detailMaterial ??= make(true));
 
   const depth = new THREE.MeshDepthMaterial();
   depth.name = `fauna-depth-${id}`;
@@ -395,7 +495,7 @@ export function createFaunaMaterials(id: FaunaSpeciesId, set: CreatureMeshSet): 
       .replace('#include <begin_vertex>', 'faunaSkin();\nvec3 transformed = fWorldP;');
   };
   depth.customProgramCacheKey = () => `fauna-depth-v1-${rig}`;
-  return { material, depth, uniforms };
+  return { material, detail, depth, uniforms };
 }
 
 /** One preallocated, interleaved instance buffer (FAUNA_STRIDE floats per instance). */

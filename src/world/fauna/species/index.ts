@@ -50,7 +50,9 @@ import { AZHDARCHID_RENDER, createQuetzalcoatlus, createSmallAzhdarchid } from '
 import { EDMONTOSAURUS_RENDER, createEdmontosaurus } from './edmontosaurus';
 import { PTERANODON_RENDER, createPteranodon } from './pteranodon';
 import { TRICERATOPS_RENDER, createTriceratops } from './triceratops';
+import type { BufferGeometry } from 'three';
 import { TYRANNOSAURUS_RENDER, createTyrannosaurus } from './tyrannosaurus';
+import { HERO_BUILDERS } from '../heroes';
 
 export type { FaunaRig } from '../types';
 
@@ -59,6 +61,12 @@ export interface FaunaSpeciesInfo {
   /** Shorthand for render.rig. */
   rig: FaunaRig;
   build: FaunaSpeciesBuilder;
+  /**
+   * The close-up tier, if the species has one: a sculpted, watertight body for the nearest animals (same rig
+   * attributes and pivots as the lofted tiers). Costly to build (seconds), so it is built on demand, off the main
+   * thread where possible.
+   */
+  buildHero?: () => BufferGeometry;
   /** The animated material's view of the species (rig, sub-joints, fold, sub-blend): species/<id>.ts <NAME>_RENDER. */
   render: SpeciesRender;
   /** Display name and nominal size (the field guide has the facts). */
@@ -75,12 +83,13 @@ export interface FaunaSpeciesInfo {
   flapHz: number;
 }
 
-function info(id: FaunaSpeciesId, name: string, build: FaunaSpeciesBuilder, render: SpeciesRender, defaultScale = 1): FaunaSpeciesInfo {
+function info(id: FaunaSpeciesId, name: string, build: FaunaSpeciesBuilder, render: SpeciesRender, defaultScale = 1, buildHero?: () => BufferGeometry): FaunaSpeciesInfo {
   const p = PROFILES[id];
   return {
     id,
     rig: render.rig,
     build,
+    ...(buildHero ? { buildHero } : {}),
     render,
     name,
     groundOffsetM: p.groundOffsetM,
@@ -100,7 +109,7 @@ export const FAUNA_SPECIES: Readonly<Record<FaunaSpeciesId, FaunaSpeciesInfo>> =
   edmontosaurus: info('edmontosaurus', 'Edmontosaurus annectens', createEdmontosaurus, EDMONTOSAURUS_RENDER),
   quetzalcoatlus: info('quetzalcoatlus', 'Quetzalcoatlus northropi', createQuetzalcoatlus, AZHDARCHID_RENDER),
   azhdarchidSmall: info('azhdarchidSmall', 'small azhdarchid', createSmallAzhdarchid, AZHDARCHID_RENDER, 0.43),
-  tyrannosaurus: info('tyrannosaurus', 'Tyrannosaurus rex', createTyrannosaurus, TYRANNOSAURUS_RENDER),
+  tyrannosaurus: info('tyrannosaurus', 'Tyrannosaurus rex', createTyrannosaurus, TYRANNOSAURUS_RENDER, 1, HERO_BUILDERS.tyrannosaurus),
   triceratops: info('triceratops', 'Triceratops horridus', createTriceratops, TRICERATOPS_RENDER),
   alamosaurus: info('alamosaurus', 'Alamosaurus sanjuanensis', createAlamosaurus, ALAMOSAURUS_RENDER),
   pteranodon: info('pteranodon', 'Pteranodon longiceps', createPteranodon, PTERANODON_RENDER),

@@ -82,6 +82,8 @@ export interface FaunaSystem extends Subsystem {
 export interface FaunaMaterials {
   material: THREE.Material;
   depthMaterial: THREE.Material;
+  /** The close-up tier's material (the skin-detail variant; built on first call), where the art has one. */
+  detailMaterial?(): THREE.Material;
   /** Called once per frame with the scene time (secondary motion noise). */
   setTime?(t: number): void;
   dispose?(): void;
@@ -90,6 +92,10 @@ export interface FaunaMaterials {
 /** Where the creature art comes from (default CREATURE_ART: the species builders and the animated material). */
 export interface FaunaArt {
   build(species: FaunaSpeciesId): CreatureMeshSet;
+  /** The species' close-up tier, built on demand (heroBuild.ts requestHero); absent or null = none. */
+  hero?(species: FaunaSpeciesId): Promise<THREE.BufferGeometry | null> | null;
+  /** Whether the species has a close-up tier at all (absent: assume so; hero() may still answer null). */
+  hasHero?(species: FaunaSpeciesId): boolean;
   materials(species: FaunaSpeciesId, set: CreatureMeshSet): FaunaMaterials;
 }
 
@@ -141,6 +147,14 @@ class InstanceDraw {
     this.mesh.matrixAutoUpdate = false;
   }
 
+  /** Swap the per-vertex geometry (the close-up tier arriving from its worker); the instance buffer stays. */
+  setBase(base: THREE.BufferGeometry): void {
+    const g = this.geometry;
+    g.index = base.index;
+    for (const name of Object.keys(g.attributes)) if (!(name in base.attributes) && !name.startsWith('aInst')) g.deleteAttribute(name);
+    for (const [n, a] of Object.entries(base.attributes)) g.setAttribute(n, a);
+  }
+
   /** Upload the used range and set the draw count; a mesh with no instances is hidden (no draw call at all). */
   commit(): void {
     this.geometry.instanceCount = this.count;
@@ -159,6 +173,17 @@ interface SpeciesDraws {
   mats: FaunaMaterials;
   lod: [InstanceDraw, InstanceDraw, InstanceDraw];
   caster: InstanceDraw;
+  /**
+   * The close-up tier (LOD index HERO_LOD): the sculpted, watertight body with skin detail, for the nearest few
+   * animals within HERO_RANGE_M. Built in a worker the first time one comes within HERO_REQUEST_M; null until then
+   * (and for species without one), when those animals draw at LOD0.
+   */
+  hero: InstanceDraw | null;
+  /** The close-up geometry once built (disposed with the system). */
+  heroGeometry?: THREE.BufferGeometry;
+  heroTris: number;
+  /** 0 not requested, 1 building, 2 ready, 3 none (no close-up tier, or it failed). */
+  heroState: number;
   /** Rendered scale per unit of roster scale (SPECIES_REFERENCE_M / lengthM). */
   unit: number;
   /** Bounding radius at scale 1, m (culling). */
@@ -270,6 +295,14 @@ export const FAUNA_MIN_PX = 1.5;
  * far-size floor (not the showcase, not the opening), AGENT choice.
  */
 export const LOD1_CASTER_M = 1000;
+/** The close-up tier's LOD index (pickLod / emit; d.hero), drawn within HERO_RANGE_M. */
+export const HERO_LOD = 3;
+/** Animals nearer than this draw at the close-up tier (when built and under the quality's cap), m. */
+export const HERO_RANGE_M = 100;
+/** The close-up tier is requested when an animal of its species first comes this near, m (built in ~3 s). */
+export const HERO_REQUEST_M = 700;
+/** Close-up instances at most per species, by quality (low: none). */
+export const HERO_MAX: Readonly<Record<string, number>> = Object.freeze({ low: 0, medium: 1, high: 2, ultra: 2 });
 /** nearFootprint re-measures after the camera moves this far, m. */
 const FOOTPRINT_STEP_M = 50;
 /** The floor scales an animal by at most this factor (beyond, it shrinks with distance again), AGENT choice. */
@@ -406,6 +439,8 @@ export class FaunaSystemImpl implements FaunaSystem {
   private readonly casterUsed = new Int32Array(FAUNA_SPECIES_IDS.length);
   /** LOD0 triangles still available this frame (preset.lod0TriPool). */
   private poolLeft = 0;
+  /** Set by dispose (a close-up tier that arrives afterwards is dropped). */
+  private disposed = false;
 
   constructor(
     private readonly roster: FaunaRoster,
@@ -454,7 +489,17 @@ export class FaunaSystemImpl implements FaunaSystem {
       set.lod0.computeBoundingBox();
       const bb = set.lod0.boundingBox;
       const heightM = bb ? Math.max(0.1, bb.max.y - bb.min.y) : 1;
-      this.draws.push({ species: sp, set, mats, lod: [lod0, lod1, lod2], caster, unit, radius, tris, originM: FAUNA_SPECIES[sp].groundOffsetM, heightM, profile, lod0R2: 0, lod1R2: 0, farR2: 0, farR: 0, ambR2: 0, ambR: 0, lod0Cap: 0 });
+      // The close-up tier's draw exists from the start, over LOD0's geometry until its own arrives from the worker:
+      // so the shader warm-up compiles the detail material and the cloud-shadow scan patches it with the rest (no
+      // compile stall and no unshadowed frame when the first T. rex comes near). It has no instances until then.
+      let hero: InstanceDraw | null = null;
+      if (this.art.hero && mats.detailMaterial && (this.art.hasHero?.(sp) ?? true)) {
+        hero = new InstanceDraw(set.lod0, mats.detailMaterial(), Math.max(...Object.values(HERO_MAX)), `fauna-${sp}-hero`);
+        hero.mesh.castShadow = false;
+        hero.mesh.receiveShadow = true;
+        this.root.add(hero.mesh);
+      }
+      this.draws.push({ species: sp, set, mats, lod: [lod0, lod1, lod2], caster, hero, heroTris: 0, heroState: hero ? 0 : 3, unit, radius, tris, originM: FAUNA_SPECIES[sp].groundOffsetM, heightM, profile, lod0R2: 0, lod1R2: 0, farR2: 0, farR: 0, ambR2: 0, ambR: 0, lod0Cap: 0 });
     }
     this.entryDraw = this.roster.entries.map((e) => this.draws.findIndex((d) => d.species === e.species));
     ctx.scene.add(this.root);
@@ -1318,17 +1363,49 @@ export class FaunaSystemImpl implements FaunaSystem {
   private pickLod(di: number, d2: number, far2: number): number {
     const d = this.draws[di];
     if (!(d2 < far2)) return -1;
+    if (d.heroState !== 3 && d2 < HERO_REQUEST_M * HERO_REQUEST_M) {
+      const cap = HERO_MAX[this.quality] ?? 0;
+      if (d.heroState === 0 && cap > 0) this.buildHero(d);
+      const h = d.hero;
+      if (h && d.heroState === 2 && d2 < HERO_RANGE_M * HERO_RANGE_M && h.count < Math.min(h.capacity, cap)) return HERO_LOD;
+    }
     let lod = d2 < d.lod0R2 && this.lod0Used[di] < d.lod0Cap && this.poolLeft >= d.tris[0] ? 0 : d2 < d.lod1R2 ? 1 : 2;
     if (d.lod[lod].count >= d.lod[lod].capacity) lod = 2;
     return d.lod[lod].count >= d.lod[lod].capacity ? -1 : lod;
   }
 
-  /** Write one instance at its LOD (and as a caster for the nearest LOD0s; LOD1 too when cast is set). */
+  /** Start building a species' close-up tier (once); it swaps in when the worker answers. */
+  private buildHero(d: SpeciesDraws): void {
+    d.heroState = 1;
+    const req = this.art.hero?.(d.species);
+    if (!req) {
+      d.heroState = 3;
+      return;
+    }
+    req.then(
+      (geo) => {
+        if (!geo || this.disposed || !d.hero) {
+          d.heroState = 3;
+          geo?.dispose();
+          return;
+        }
+        d.hero.setBase(geo);
+        d.heroGeometry = geo;
+        d.heroTris = triangles(geo);
+        d.heroState = 2;
+      },
+      () => {
+        d.heroState = 3;
+      },
+    );
+  }
+
+  /** Write one instance at its LOD (and as a caster for the nearest LOD0s and close-ups; LOD1 too when cast is set). */
   private emit(di: number, lod: number, east: number, alt: number, north: number, yaw: number, pitch: number, bank: number, phase: number, blend: number, flap: number, head: number, scale: number, variant: number, cast = false): void {
     const draw = this.draws[di];
-    const tgt = draw.lod[lod];
+    const tgt = lod === HERO_LOD ? draw.hero! : draw.lod[lod];
     writeInstance(tgt.array, tgt.count++, east, alt, north, yaw, pitch, bank, phase, blend, flap, head, scale, variant);
-    if (lod !== 0 && !(cast && lod === 1)) return;
+    if (lod !== 0 && lod !== HERO_LOD && !(cast && lod === 1)) return;
     if (lod === 0) {
       this.lod0Used[di]++;
       this.poolLeft -= draw.tris[0];
@@ -1348,7 +1425,10 @@ export class FaunaSystemImpl implements FaunaSystem {
     const cy = cam.position.y;
     const cz = cam.position.z;
     const P = this.preset;
-    for (const d of this.draws) d.lod[0].count = d.lod[1].count = d.lod[2].count = d.caster.count = 0;
+    for (const d of this.draws) {
+      d.lod[0].count = d.lod[1].count = d.lod[2].count = d.caster.count = 0;
+      if (d.hero) d.hero.count = 0;
+    }
     this.lod0Used.fill(0);
     this.casterUsed.fill(0);
     this.poolLeft = P.lod0TriPool;
@@ -1461,6 +1541,11 @@ export class FaunaSystemImpl implements FaunaSystem {
         tris += d.lod[l].count * d.tris[l];
         if (d.lod[l].count > 0) draws++;
       }
+      if (d.hero) {
+        d.hero.commit();
+        tris += d.hero.count * d.heroTris;
+        if (d.hero.count > 0) draws++;
+      }
       d.caster.commit();
     }
     this.stats.visible = visible;
@@ -1493,11 +1578,14 @@ export class FaunaSystemImpl implements FaunaSystem {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.root.removeFromParent();
     for (const d of this.draws) {
       for (const l of d.lod) l.geometry.dispose();
+      d.hero?.geometry.dispose();
+      d.heroGeometry?.dispose();
       d.caster.geometry.dispose();
       d.mats.dispose?.();
     }
