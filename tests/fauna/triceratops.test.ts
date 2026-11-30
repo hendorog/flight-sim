@@ -17,6 +17,7 @@ import { PROFILES } from '../../src/world/fauna/profiles';
 import { THREAT } from '../../src/world/fauna/reactions';
 import { ROSTERS, SPECIES_REFERENCE_M } from '../../src/world/fauna/roster';
 import { buildFaunaSpecies, FAUNA_SPECIES } from '../../src/world/fauna/species/index';
+import { FRILL_C, FRILL_N, FRILL_UP } from '../../src/world/fauna/species/triceratops';
 import { BONE, RIG } from '../../src/world/fauna/types';
 import { CERATOPSIAN_GAIT } from '../../src/world/fauna/poses/ceratopsian';
 import { ceratopsianLegs, ceratopsianPositions, footOff, legIK, legJoints } from './ceratopsianPoseMirror';
@@ -74,11 +75,10 @@ describe('Triceratops body', () => {
   // through the middle of the plate; the end ring is now a few mm). Rays along the plate normal through the centre
   // region (off the exact centre, the closing ring's own pinhole) hit both faces.
   it.each(['lod0', 'lod1', 'lod2', 'caster'] as const)('the frill plate has no hole through its centre (%s)', (lod) => {
-    // triceratops.ts FRILL_C, FRILL_N (forward face tilted up 50 deg), FRILL_UP.
-    const tilt = 50 * DEG;
-    const C = new THREE.Vector3(2.74, 2.33, 0);
-    const N = new THREE.Vector3(Math.cos(tilt), Math.sin(tilt), 0);
-    const UP = new THREE.Vector3(-Math.sin(tilt), Math.cos(tilt), 0);
+    // triceratops.ts FRILL_C, FRILL_N (the forward face's normal), FRILL_UP.
+    const C = new THREE.Vector3(...FRILL_C);
+    const N = new THREE.Vector3(...FRILL_N);
+    const UP = new THREE.Vector3(...FRILL_UP);
     const mesh = new THREE.Mesh(tri[lod], new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     const ray = new THREE.Raycaster();
     for (const [dz, du] of [[0.03, 0.02], [0.1, 0], [-0.1, 0], [0, 0.12], [0, -0.05], [0.15, 0.1], [-0.15, 0.1]]) {
@@ -91,7 +91,7 @@ describe('Triceratops body', () => {
     }
   });
 
-  it('keeps the frill disc on LOD2 and a rust frill against a darker grey-olive body', () => {
+  it('keeps the frill disc on LOD2, in the body colour with a faint warm wash (owner, 2026-11-30)', () => {
     const lod2 = tri.lod2;
     const pos = lod2.getAttribute('position');
     const bone = lod2.getAttribute('aBone');
@@ -117,8 +117,12 @@ describe('Triceratops body', () => {
     };
     const frill = mean((i) => b.getX(i) === BONE.head && p.getY(i) > 2.35 && p.getX(i) < 3.2);
     const flank = mean((i) => (b.getX(i) === BONE.root || b.getX(i) === BONE.spine1) && p.getY(i) > 1.9);
-    expect(frill[0]).toBeGreaterThan(flank[0] * 1.8);
-    expect(frill[0] / frill[2]).toBeGreaterThan(1.6);
+    // Mostly the body's grey-olive: about as bright as the flank, a little warmer, never the old rust display.
+    const lum = (c: number[]): number => c[0] + c[1] + c[2];
+    expect(lum(frill)).toBeGreaterThan(lum(flank) * 0.7);
+    expect(lum(frill)).toBeLessThan(lum(flank) * 1.6);
+    expect(frill[0] / frill[2]).toBeGreaterThan(flank[0] / flank[2]);
+    expect(frill[0] / frill[2]).toBeLessThan(1.9);
     expect(flank[0] / flank[2]).toBeLessThan(1.4);
   });
 

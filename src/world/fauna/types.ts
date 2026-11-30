@@ -138,6 +138,11 @@ export interface SpeciesRender {
   subJoints(): Float32Array;
   fold(): Float32Array;
   subBlend: number;
+  /**
+   * The close-up skin's pattern (faunaMaterial.ts faunaDetail): by default scales with seams and a network of creases;
+   * 'pebbly' is round, domed scales with faint seams and no crease network (the Triceratops skin impressions).
+   */
+  skin?: 'pebbly';
 }
 
 /**

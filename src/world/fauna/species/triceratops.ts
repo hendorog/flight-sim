@@ -3,13 +3,15 @@
 // TRICERATOPS_RENDER (.render).
 //
 // Body plan (rig.ts): one loft from the short tail tip to the parrot beak (a wide barrel body highest over the hips,
-// the back sloping down to low shoulders, a short neck, a deep skull carried low), the frill (a lens-shaped plate
-// rising back over the neck), two long brow horns and a short nasal horn, and four columnar limbs (massive hind legs,
-// shorter forelimbs with the elbow set back). The frill and the horns are rigid on the head bone; the beak's lower
-// half is on the jaw (types.ts BONE_ALIAS.ceratopsian). Origin on the ground under the hips.
+// the back sloping down to low shoulders, a short neck, a deep, blunt skull carried with the face level, the beak at
+// elbow height), the frill (a broad fan rising steeply behind the skull, its sides wrapping down to the cheeks), two
+// long brow horns curving forward and a short nasal horn by the hooked beak, and four thick limbs (massive hind legs
+// with a broad thigh, shorter forelimbs with the elbow set back). The frill and the horns are rigid on the head bone;
+// the beak's lower half is on the jaw (types.ts BONE_ALIAS.ceratopsian). Origin on the ground under the hips.
 //
 // Colour: a COLOUR MASS for the windscreen (a herd of 7 at 400-1500 m is 6-20 px a body): a dark grey-olive body
-// with a pale belly against a rust frill with a cream rim, cream horns. Linear albedo 0.03-0.16.
+// with a pale belly; the frill in the body's colour with a faint warm wash at its centre and a paler beaded rim; grey
+// horns with dark tips. Linear albedo 0.03-0.16.
 //
 // The pose (poses/ceratopsian.ts) places the feet by two-link IK about the pivots and sub-joints below (the hip /
 // shoulder pivot, the knee / elbow and the ankle / wrist).
@@ -45,34 +47,46 @@ export const TRICERATOPS_LENGTH_M = 8.5;
 
 // Spine (section centre line), x forward, y up. Tail tip (-3.7) to beak tip (4.8) = 8.5 m.
 export const SPINE: Vec3[] = [
-  [-3.7, 1.05, 0],
-  [-2.8, 1.45, 0],
-  [-1.8, 1.85, 0],
+  [-3.7, 1.3, 0],
+  [-2.8, 1.56, 0],
+  [-1.8, 1.9, 0],
   [-0.8, 2.1, 0],
   [0.0, 2.15, 0],
   [1.0, 2.05, 0],
   [1.9, 1.85, 0],
   [2.5, 1.72, 0],
   [3.1, 1.6, 0],
-  [3.7, 1.42, 0],
-  [4.3, 1.2, 0],
-  [4.8, 0.95, 0],
+  [3.4, 1.55, 0],
+  [3.7, 1.47, 0],
+  [4.0, 1.4, 0],
+  [4.3, 1.37, 0],
+  [4.5, 1.36, 0],
+  [4.64, 1.31, 0],
+  [4.74, 1.2, 0],
+  [4.8, 1.06, 0],
 ];
 
 // Section by station x: halfWidth, halfTop, halfBottom, superellipse exponent. The barrel is widest over the belly.
 export const SECTION = new Profile([
   [-3.72, 0.02, 0.02, 0.02, 2.0],
-  [-3.0, 0.12, 0.16, 0.14, 2.1],
-  [-2.0, 0.28, 0.36, 0.3, 2.2],
-  [-1.0, 0.66, 0.6, 0.62, 2.4],
-  [0.0, 1.0, 0.75, 0.95, 2.5],
-  [1.0, 1.1, 0.72, 1.0, 2.5],
-  [1.9, 0.86, 0.6, 0.78, 2.4],
-  [2.5, 0.56, 0.48, 0.52, 2.2],
-  [3.1, 0.5, 0.56, 0.56, 2.2],
-  [3.7, 0.42, 0.5, 0.62, 2.3],
-  [4.3, 0.26, 0.4, 0.46, 2.2],
-  [4.65, 0.12, 0.18, 0.22, 2.1],
+  [-3.0, 0.18, 0.22, 0.2, 2.1],
+  [-2.0, 0.4, 0.46, 0.42, 2.2],
+  [-1.0, 0.76, 0.66, 0.76, 2.4],
+  [0.0, 1.0, 0.75, 1.05, 2.5],
+  [1.0, 1.1, 0.72, 1.08, 2.5],
+  [1.9, 0.88, 0.6, 0.84, 2.4],
+  [2.5, 0.58, 0.5, 0.54, 2.2],
+  [3.1, 0.5, 0.6, 0.5, 2.3],
+  // The skull: deep and blunt, carried with the face level (the beak tip at elbow height). A high roof over the horn
+  // cores, a level jaw line, the snout's front near upright down to the rostral beak, hooked down in front of the
+  // lower beak (the spine drops there, so the last sections tip down). Depth at the nasal horn ~ half beak-to-eye.
+  [3.4, 0.52, 0.67, 0.47, 2.6],
+  [3.7, 0.44, 0.67, 0.42, 2.6],
+  [4.0, 0.36, 0.61, 0.35, 2.6],
+  [4.3, 0.29, 0.5, 0.29, 2.5],
+  [4.5, 0.23, 0.4, 0.23, 2.4],
+  [4.64, 0.17, 0.26, 0.16, 2.3],
+  [4.74, 0.1, 0.13, 0.09, 2.2],
   [4.8, 0.02, 0.02, 0.02, 2.0],
 ]);
 
@@ -104,19 +118,60 @@ export const TRICERATOPS_WRIST: Vec3 = [2.08, 0.32, 0.92];
 export const HIND: Vec3[] = [TRICERATOPS_HIP, [0.2, 1.65, 0.78], TRICERATOPS_KNEE, [0.18, 0.72, 0.8], TRICERATOPS_ANKLE, [0.1, 0.12, 0.8], [0.34, 0.05, 0.8]];
 export const FORE: Vec3[] = [TRICERATOPS_SHOULDER, [1.9, 1.48, 0.86], TRICERATOPS_ELBOW, [1.94, 0.72, 0.95], TRICERATOPS_WRIST, [2.14, 0.12, 0.92], [2.3, 0.05, 0.92]];
 
-// The frill: a lens-shaped plate sweeping back and up over the neck from the skull roof, its forward face tilted up
-// 50 deg (the plate at 40 deg to the ground, so the side view shows its length and the front view its width).
-// Centre, plane normal (the forward face) and in-plane "up" (toward the rear crest).
-export const FRILL_C: Vec3 = [2.74, 2.33, 0];
-export const FRILL_TILT = (50 * Math.PI) / 180;
+// The frill: a broad, solid fan rising steeply behind the skull roof, its forward face tilted up 22 deg (the plate at
+// 68 deg to the ground: its rounded crest stands above the hips), its sides curling forward and down to just behind
+// the eye and the cheek, wrapping the neck. Centre, plane normal (the forward face) and in-plane "up" (toward the crest).
+export const FRILL_C: Vec3 = [2.76, 2.4, 0];
+export const FRILL_TILT = (22 * Math.PI) / 180;
 export const FRILL_N: Vec3 = [Math.cos(FRILL_TILT), Math.sin(FRILL_TILT), 0];
 export const FRILL_UP: Vec3 = [-Math.sin(FRILL_TILT), Math.cos(FRILL_TILT), 0];
-export const FRILL_W = 0.8; // half-width (z)
+export const FRILL_W = 0.95; // half-width (z), before the sides wrap in
 export const FRILL_TOP = 0.95; // toward the crest
 export const FRILL_BOT = 0.3; // down into the skull
-export const FRILL_THICK = 0.085; // half-thickness
-/** The frill's sides curl forward (the squamosal margins around the skull), so the side view shows a fan, m at the rim. */
-export const FRILL_CUP = 0.42;
+export const FRILL_THICK = 0.1; // half-thickness
+/**
+ * The frill's sides curl forward, droop and wrap in toward the cheeks (the squamosal margins around the skull): at
+ * u = z / FRILL_W the plate's centre moves FRILL_CUP u^2 along FRILL_N and FRILL_DROOP u^2 down FRILL_UP, and z narrows
+ * by FRILL_PINCH u^2 (u^2 capped at 1 beyond the rim, so the map stays one-to-one for the close-up's field). The crest
+ * stays a broad elliptical arc; the lower sides reach the cheek behind the eye.
+ */
+export const FRILL_CUP = 0.45;
+export const FRILL_DROOP = 0.75;
+export const FRILL_PINCH = 0.2;
+/**
+ * Bend a point of the flat plate (in place): the shape both the lofted tiers and the close-up use. The lower sides
+ * wrap in and droop the most; toward the crest the plate stays broad, so the upper edge is a wide elliptical arc.
+ */
+export function frillBendPoint(p: { x: number; y: number; z: number }): void {
+  const u = p.z / FRILL_W;
+  const q = Math.min(1, u * u);
+  const v = ((p.x - FRILL_C[0]) * FRILL_UP[0] + (p.y - FRILL_C[1]) * FRILL_UP[1]) / FRILL_TOP;
+  const low = smoothstep(0.75, -0.1, v);
+  const droop = FRILL_DROOP * q * (0.45 + 0.55 * low);
+  p.x += FRILL_N[0] * FRILL_CUP * q - FRILL_UP[0] * droop;
+  p.y += FRILL_N[1] * FRILL_CUP * q - FRILL_UP[1] * droop;
+  p.z *= 1 - FRILL_PINCH * q * low;
+}
+/**
+ * The flat plate's (u, v, n) of a bent point: u = z / FRILL_W, v along FRILL_UP and n along FRILL_N from FRILL_C, m.
+ * The bend moves a point by functions of its own (u, v) only, so a few fixed-point steps on (u, v) invert it.
+ */
+export function frillUnbend(p: { x: number; y: number; z: number }): [number, number, number] {
+  const dx = p.x - FRILL_C[0];
+  const dy = p.y - FRILL_C[1];
+  const vb = dx * FRILL_UP[0] + dy * FRILL_UP[1];
+  const nb = dx * FRILL_N[0] + dy * FRILL_N[1];
+  let z = p.z;
+  let v = vb;
+  for (let i = 0; i < 8; i++) {
+    const q = Math.min(1, (z / FRILL_W) ** 2);
+    const low = smoothstep(0.75, -0.1, v / FRILL_TOP);
+    v = vb + FRILL_DROOP * q * (0.45 + 0.55 * low);
+    z = p.z / (1 - FRILL_PINCH * q * low);
+  }
+  const u = z / FRILL_W;
+  return [u, v, nb - FRILL_CUP * Math.min(1, u * u)];
+}
 /**
  * Lens rings across the thickness (back face centre -> rim -> front face centre), by LOD: radius factors. The end
  * rings close each face on its centre (the loft has no caps): 0.005 (a few mm) rather than 0, because the grid's
@@ -171,16 +226,18 @@ export function triceratopsSubJoints(): Float32Array {
   });
 }
 
-// Colours (linear albedo). Grey-olive body, pale belly; rust frill, cream rim; cream horns with dark tips.
+// Colours (linear albedo). Grey-olive body, pale belly; the frill in body colour; grey horns with dark tips.
 export const BACK: RGB = [0.07, 0.075, 0.052];
 export const SADDLE: RGB = [0.03, 0.032, 0.025];
 export const BELLY: RGB = [0.19, 0.18, 0.14];
 export const BEAK: RGB = [0.03, 0.027, 0.024];
 export const HOOF: RGB = [0.04, 0.036, 0.03];
-export const RUST: RGB = [0.2, 0.07, 0.025];
-export const RUST_DARK: RGB = [0.085, 0.03, 0.018];
 export const CREAM: RGB = [0.21, 0.2, 0.15];
 export const HORN_TIP: RGB = [0.04, 0.035, 0.03];
+/** Horn keratin: a grey a little paler than the body. */
+export const HORN: RGB = [0.105, 0.1, 0.08];
+/** The frill's faint warm display wash (its centre only, mixed at most ~40 %). */
+export const FRILL_WARM: RGB = [0.13, 0.075, 0.04];
 
 export function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: number, spineY: number): RGB {
   const below = smoothstep(0.1, -0.75, (p.y - spineY) / Math.max(0.1, sectionBottom));
@@ -197,38 +254,66 @@ export function bodyColour(p: THREE.Vector3, n: THREE.Vector3, sectionBottom: nu
 }
 
 /**
- * The frill's pattern: rust core, a darker ring, a cream rim with dark scallops (epoccipitals). (dx, dy): the point
- * from the frill centre in the uncupped plate's side view.
+ * The frill's colour: the body's grey-olive (darker on the back face), a faint warm wash over the middle of the front
+ * face, and a paler rim where the epoccipitals bead it. (u, v): the point on the flat plate (frillUnbend).
  */
-export function frillColour(p: THREE.Vector3, dx: number, dy: number, front: boolean): RGB {
-  const up = dx * FRILL_UP[0] + dy * FRILL_UP[1];
-  const u = p.z / FRILL_W;
-  const v = up / (up >= 0 ? FRILL_TOP : FRILL_BOT);
-  const r = Math.hypot(u, v);
-  let c = mixRGB(RUST, RUST_DARK, smoothstep(0.55, 0.7, r) * (1 - smoothstep(0.72, 0.78, r)));
-  c = mixRGB(c, CREAM, smoothstep(0.76, 0.84, r));
-  // Scallops on the rim.
-  const scallop = 0.5 + 0.5 * Math.cos(Math.atan2(v, u) * 9);
-  c = mixRGB(c, RUST_DARK, smoothstep(0.93, 0.99, r) * smoothstep(0.6, 0.9, scallop));
-  // Toward the skull the frill takes the body colour.
-  c = mixRGB(c, BACK, smoothstep(-0.2, -0.8, v));
-  c = scaleRGB(c, 0.88 + 0.24 * mottle(p, 0.12, 13));
-  return scaleRGB(c, front ? 1 : 0.75);
+export function frillColour(p: THREE.Vector3, u: number, v: number, front: boolean): RGB {
+  const r = Math.hypot(u, v / (v >= 0 ? FRILL_TOP : FRILL_BOT));
+  let c = scaleRGB(BACK, 1.08);
+  if (front) c = mixRGB(c, FRILL_WARM, 0.4 * smoothstep(0.8, 0.25, r) * smoothstep(-0.3, 0.2, v));
+  c = mixRGB(c, scaleRGB(CREAM, 0.6), 0.35 * smoothstep(0.86, 0.97, r));
+  c = scaleRGB(c, 0.8 + 0.4 * mottle(p, 0.15, 13));
+  return scaleRGB(c, front ? 1 : 0.8);
+}
+
+/**
+ * The body loft's path with its rows spent where the shape is: the head (deep face, hooked beak) gets ~2.4x the
+ * row density of the trunk, the plain tail ~0.7x. Same curve as SPINE; only the parameter is remapped.
+ */
+class LoftSpine extends RigPath {
+  private readonly warp: Float64Array;
+  constructor() {
+    super(SPINE);
+    const n = 512;
+    const tmp = new THREE.Vector3();
+    const density = (t: number): number => {
+      const x = super.at(t, tmp).x;
+      return 0.7 + 0.3 * smoothstep(-2.6, -1.4, x) + 1.4 * smoothstep(2.9, 3.4, x);
+    };
+    const cum = new Float64Array(n + 1);
+    for (let i = 1; i <= n; i++) cum[i] = cum[i - 1] + density((i - 0.5) / n) / n;
+    // warp[k]: the curve parameter at uniform loft parameter k / n.
+    this.warp = new Float64Array(n + 1);
+    let j = 0;
+    for (let k = 0; k <= n; k++) {
+      const target = (k / n) * cum[n];
+      while (j < n && cum[j + 1] < target) j++;
+      const f = j < n ? (target - cum[j]) / Math.max(1e-12, cum[j + 1] - cum[j]) : 0;
+      this.warp[k] = Math.min(1, (j + f) / n);
+    }
+  }
+  override at(t: number, out: THREE.Vector3): THREE.Vector3 {
+    const n = this.warp.length - 1;
+    const x = Math.min(1, Math.max(0, t)) * n;
+    const i = Math.min(n - 1, Math.floor(x));
+    return super.at(this.warp[i] + (this.warp[i + 1] - this.warp[i]) * (x - i), out);
+  }
 }
 
 /** Build one LOD of the body plan. detail 1 = LOD0; LOD2 uses `minimal` (a body slab, the frill disc, stick legs). */
 export function buildTriceratops(detail: number, minimal = false): BuiltLod {
   const mesh = new RigMesh();
   const spine = new RigPath(SPINE);
+  const loftSpine = new LoftSpine();
   const tmp = new THREE.Vector3();
   // Watertight ends (capSweep) on every tier but the far one (seen only from kilometres; 60-triangle budget).
   const cap = <G extends Parameters<typeof capSweep>[0]>(g: G, ends?: { start?: boolean; end?: boolean }) => (minimal ? g : capSweep(g, ends));
 
   // Body loft.
-  const rows = minimal ? 4 : detail >= 0.8 ? res(36, detail, 8) : res(30, detail, 8);
+  const rows = minimal ? 4 : detail >= 0.8 ? res(33, detail, 8) : res(30, detail, 8);
   const cols = minimal ? 4 : res(14, detail, 6);
   mesh.add(
-    cap(loftSpec(spine, (p) => [SECTION.at(p.x, 1), SECTION.at(p.x, 2), SECTION.at(p.x, 3), SECTION.at(p.x, 4)], rows, cols)),
+    cap(loftSpec(loftSpine, (p) => [SECTION.at(p.x, 1), SECTION.at(p.x, 2), SECTION.at(p.x, 3), SECTION.at(p.x, 4)], rows, cols)),
     (info, out) => {
       const x = info.p.x;
       if (x < 0) chainWeight(-x, BONE.root, SPINE_JOINTS_TAIL.map((j) => ({ ...j, at: -j.at })), out);
@@ -240,16 +325,18 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
         out.w = smoothstep(JAW_X, JAW_X + 0.25, x);
       }
       let c = bodyColour(info.p, info.n, SECTION.at(x, 3), sy);
-      if (x > 4.3) c = mixRGB(c, BEAK, smoothstep(4.3, 4.55, x));
-      const eye = Math.hypot(x - 3.62, info.p.y - (sy + 0.16), Math.abs(info.p.z) - 0.36);
-      if (eye < 0.07) c = [0.02, 0.018, 0.015];
+      // The keratin beak (upper and lower) over the front of the snout.
+      if (x > 4.4) c = mixRGB(c, BEAK, smoothstep(4.42, 4.62, x));
+      // The eye, on the side of the face under the brow horn.
+      if (Math.hypot(x - 3.58, info.p.y - 1.8) < 0.075 && Math.abs(info.n.z) > 0.5) c = [0.02, 0.018, 0.015];
       out.color = clampAlbedo(c);
     },
   );
 
   // The frill: a lens swept along its normal (rings by LOD), its sides curled forward, rigid on the head.
   const rings = FRILL_RINGS[minimal ? 'lod2' : detail >= 0.8 ? 'lod0' : 'lod1'];
-  const frillCols = minimal ? 3 : res(14, detail, 6);
+  // LOD0's 20 columns round the fan's outline (paid for by three body rows).
+  const frillCols = minimal ? 3 : detail >= 0.8 ? 20 : res(14, detail, 6);
   const frillPath = new RigPath([
     [FRILL_C[0] - FRILL_N[0] * FRILL_THICK, FRILL_C[1] - FRILL_N[1] * FRILL_THICK, 0],
     [FRILL_C[0], FRILL_C[1], 0],
@@ -261,7 +348,7 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
       const x = t * (rings.length - 1);
       const i = Math.min(rings.length - 2, Math.floor(x));
       const k = rings[i] + (rings[i + 1] - rings[i]) * (x - i);
-      return [FRILL_W * k, FRILL_TOP * k, FRILL_BOT * k, 2.2];
+      return [FRILL_W * k, FRILL_TOP * k, FRILL_BOT * k, 2.5];
     },
     rings.length,
     frillCols,
@@ -269,19 +356,13 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
   const lens = frill.position;
   frill.position = (i, j, out) => {
     lens(i, j, out);
-    const u = out.z / FRILL_W;
-    const cup = FRILL_CUP * u * u;
-    out.x += FRILL_N[0] * cup;
-    out.y += FRILL_N[1] * cup;
+    frillBendPoint(out);
   };
   mesh.add(cap(frill), (info, out) => {
     out.bone = BONE.head;
     out.w = 1;
-    const u = info.p.z / FRILL_W;
-    const cup = FRILL_CUP * u * u;
-    const dx = info.p.x - FRILL_C[0] - FRILL_N[0] * cup;
-    const dy = info.p.y - FRILL_C[1] - FRILL_N[1] * cup;
-    out.color = clampAlbedo(frillColour(info.p, dx, dy, dx * FRILL_N[0] + dy * FRILL_N[1] >= 0));
+    const [u, v, n] = frillUnbend(info.p);
+    out.color = clampAlbedo(frillColour(info.p, u, v, n >= 0));
   });
 
   // Horns (rigid on the head): two long brow horns, a short nasal horn. Not on LOD2 (the beak stays the forward tip).
@@ -289,11 +370,12 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
     const horn = (pts: Vec3[], r0: number, hornRows: number, hornCols: number, buriedBase = false): void => {
       const path = new RigPath(pts);
       mesh.add(
-        cap(tubeSpec(path, (t) => [Math.max(0.012, r0 * (1 - t) ** 0.9), Math.max(0.012, r0 * (1 - t) ** 0.9)], hornRows, hornCols, new THREE.Vector3(0, 1, 0)), { start: buriedBase === false, end: true }),
+        // The base ring (inside the skull) stays under capSweep's 3-row radius, so the thick horn costs no cap rows.
+        cap(tubeSpec(path, (t) => { const r = t <= 0 ? Math.min(0.119, r0) : Math.max(0.012, r0 * (1 - t) ** 0.7); return [r, r]; }, hornRows, hornCols, new THREE.Vector3(0, 1, 0)), { start: buriedBase === false, end: true }),
         (info, out) => {
           out.bone = BONE.head;
           out.w = 1;
-          const c = mixRGB(mixRGB(BACK, CREAM, smoothstep(0.0, 0.25, info.u)), HORN_TIP, smoothstep(0.7, 0.95, info.u));
+          const c = mixRGB(mixRGB(BACK, HORN, smoothstep(0.0, 0.3, info.u)), HORN_TIP, smoothstep(0.65, 0.95, info.u));
           out.color = clampAlbedo(scaleRGB(c, 0.9 + 0.2 * mottle(info.p, 0.1, 17)));
         },
       );
@@ -303,12 +385,13 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
     for (const s of [1, -1])
       horn(
         [
-          [3.62, 1.92, 0.24 * s],
-          [3.98, 2.2, 0.29 * s],
-          [4.32, 2.4, 0.33 * s],
-          [4.6, 2.46, 0.34 * s],
+          [3.5, 2.1, 0.25 * s],
+          [3.72, 2.38, 0.3 * s],
+          [4.02, 2.56, 0.33 * s],
+          [4.4, 2.65, 0.34 * s],
+          [4.78, 2.62, 0.33 * s],
         ],
-        0.12,
+        0.17,
         hr,
         hc,
       );
@@ -316,10 +399,10 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
       horn(
         [
           [4.4, 1.42, 0],
-          [4.5, 1.6, 0],
-          [4.56, 1.74, 0],
+          [4.46, 1.82, 0],
+          [4.53, 2.06, 0],
         ],
-        0.08,
+        0.1,
         4,
         5,
         true,
@@ -332,20 +415,27 @@ export function buildTriceratops(detail: number, minimal = false): BuiltLod {
     const L = path.length;
     const r = hind
       ? new Profile([
-          [0, 0.5, 0.6],
-          [0.2, 0.42, 0.5],
-          [0.38, 0.26, 0.28],
-          [0.6, 0.19, 0.2],
-          [0.78, 0.17, 0.17],
-          [0.9, 0.21, 0.12],
-          [1, 0.2, 0.06],
+          // A broad flat thigh from hip to knee (~0.85 m from the side), a thick shin, a wide foot.
+          [0, 0.58, 0.72],
+          [0.15, 0.5, 0.66],
+          [0.3, 0.4, 0.52],
+          [0.4, 0.34, 0.4],
+          [0.5, 0.3, 0.33],
+          [0.65, 0.28, 0.29],
+          [0.78, 0.26, 0.26],
+          [0.88, 0.28, 0.18],
+          [1, 0.25, 0.07],
         ])
       : new Profile([
-          [0, 0.32, 0.36],
-          [0.25, 0.25, 0.27],
-          [0.45, 0.19, 0.2],
-          [0.7, 0.15, 0.15],
-          [0.88, 0.18, 0.11],
+          // A broad upper arm, a thick forearm.
+          [0, 0.5, 0.56],
+          [0.18, 0.44, 0.5],
+          [0.36, 0.34, 0.38],
+          [0.44, 0.31, 0.33],
+          [0.6, 0.27, 0.28],
+          [0.78, 0.24, 0.24],
+          [0.9, 0.25, 0.17],
+          // The toe ring stays under capSweep's 3-row radius (LOD1's budget).
           [1, 0.17, 0.05],
         ]);
     const lr = minimal ? 2 : res(hind ? 11 : 9, detail, 3);
@@ -402,7 +492,7 @@ export function createTriceratops(): CreatureMeshSet {
 }
 
 /** The animated material's view of the ceratopsian rig (rig 3). */
-export const TRICERATOPS_RENDER: SpeciesRender = Object.freeze({ rig: 'ceratopsian', subJoints: triceratopsSubJoints, fold: identityFold, subBlend: 0.12 });
+export const TRICERATOPS_RENDER: SpeciesRender = Object.freeze({ rig: 'ceratopsian', subJoints: triceratopsSubJoints, fold: identityFold, subBlend: 0.12, skin: 'pebbly' });
 
 /**
  * The limb ends left open because they are buried inside the body (right side; the left mirrors z): every other

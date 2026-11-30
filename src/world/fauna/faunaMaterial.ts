@@ -299,8 +299,15 @@ float faunaLayer(vec3 p, float cell, float cpx, float wk, bool crease) {
   vec3 c = faunaCells(p / cell);
   float dome = 1.0 - smoothstep(0.1, 0.9, c.x);
   float seam = 1.0 - smoothstep(0.0, 0.22, c.y - c.x);
+#ifdef FAUNA_PEBBLY
+  // Pebbly (SpeciesRender.skin): rounder, higher domes; the seams only a faint groove between them.
+  dome = 1.0 - smoothstep(0.0, 0.75, c.x);
+  fSkinH += cell * (0.26 * aD * dome - 0.03 * aE * seam);
+  return mix(1.0, 0.88 + 0.2 * c.z, aT) * (1.0 - 0.07 * aE * seam) * mix(1.0, 0.9 + 0.16 * dome, aD);
+#else
   fSkinH += cell * (0.12 * aD * dome - 0.05 * aE * seam);
   return mix(1.0, 0.9 + 0.18 * c.z, aT) * (1.0 - 0.12 * aE * seam) * mix(1.0, 0.96 + 0.08 * dome, aD);
+#endif
 }
 void faunaDetail(inout vec3 albedo) {
   fSkinH = 0.0;
@@ -320,7 +327,9 @@ void faunaDetail(inout vec3 albedo) {
     if (wk <= 0.0) continue;
     float cell = k == 0 ? s0 : s0 * 1.41421356;
     tone *= faunaLayer(p, cell, cell / px, wk, false);
+#ifndef FAUNA_PEBBLY
     tone *= faunaLayer(p, 4.0 * cell, 4.0 * cell / px, wk, true);
+#endif
   }
   albedo *= tone;
 }
@@ -465,7 +474,8 @@ export function createFaunaMaterials(id: FaunaSpeciesId, set: CreatureMeshSet): 
   const make = (detail: boolean): THREE.MeshStandardMaterial => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
     m.name = detail ? `fauna-${id}-detail` : `fauna-${id}`;
-    m.defines = detail ? { ...defines, FAUNA_DETAIL: 1 } : { ...defines };
+    const pebbly = detail && render.skin === 'pebbly';
+    m.defines = detail ? { ...defines, FAUNA_DETAIL: 1, ...(pebbly ? { FAUNA_PEBBLY: 1 } : {}) } : { ...defines };
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
@@ -493,7 +503,7 @@ export function createFaunaMaterials(id: FaunaSpeciesId, set: CreatureMeshSet): 
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = faunaBumpNormal(-vViewPosition, normal, faceDirection);');
       shader.fragmentShader = frag;
     };
-    m.customProgramCacheKey = () => `fauna-v2-${rig}${detail ? '-detail-v3' : ''}`;
+    m.customProgramCacheKey = () => `fauna-v2-${rig}${detail ? `-detail-v3${pebbly ? '-pebbly' : ''}` : ''}`;
     return m;
   };
   const material = make(false);
