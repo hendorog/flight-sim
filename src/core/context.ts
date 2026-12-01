@@ -77,6 +77,8 @@ export interface SkyState {
  */
 export interface SimCommands {
   reset(scenario: ScenarioId): void;
+  /** Repair the aircraft where it is (damage cleared, no restart); false when there was nothing to repair. */
+  repair?(): boolean;
   setPaused(paused: boolean): void;
   setCameraMode(mode: CameraMode): void;
   setPanelView?(view: PanelView): void;

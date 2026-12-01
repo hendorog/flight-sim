@@ -180,7 +180,7 @@ per item, a DAMAGE list in the flight-cues box (one line per item, the latest), 
 cockpit annunciators (amber for damage, red with the restart key once disabled; none for an inspection note
 alone). A collapsed leg is drawn folded (its wheel reports at least its fold, and never sits below the ground the
 aircraft rests on); a stopped propeller stands still. Disabling damage plays the crash sound at a lower level, as
-does a propeller tip strike. Restart (menu or Shift+R) clears it, like any new flight. The resume snapshot carries
+does a propeller tip strike. Shift+Backspace (or the menu's Repair aircraft) repairs it where it is without a restart: on the ground it is stood back on its wheels at rest, in the air the flight goes on; seized engines are freed but stay stopped, hail damage goes too; not in a lesson, and a Career job still charges the repair. Restart (menu or Shift+R) clears it, like any new flight. The resume snapshot carries
 it (`damage.landing`, beside the hail damage; no schema change, an older snapshot loads undamaged): a resumed flight
 comes back with its folded legs, bent legs and seized engines, and its items listed, but no new toasts. The hot swap
 is refused while the aircraft is disabled, as after a crash (the switch reloads instead); lesser damage does not

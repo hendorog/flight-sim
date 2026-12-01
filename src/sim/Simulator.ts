@@ -179,6 +179,7 @@ const SHELL_BINDINGS: KeyBinding[] = [
   { keys: 'A', action: 'Autopilot on / off (flies the heading bug, holds altitude; power is yours)', category: 'Simulation' },
   { keys: 'T / Shift+T', action: 'Autopilot altitude up / down 100 ft', category: 'Simulation' },
   { keys: 'Shift+R', action: 'Restart the scenario', category: 'Simulation' },
+  { keys: 'Shift+Backspace', action: 'Repair the aircraft where it is (damage cleared; no restart)', category: 'Simulation' },
   { keys: 'Shift+[ / Shift+]', action: 'Simulation rate slower / faster (0.5x to 16x)', category: 'Simulation' },
   { keys: 'H', action: 'Cabin dome light on / off', category: 'Lights' },
   { keys: 'Escape', action: 'Menu', category: 'Simulation' },
@@ -455,6 +456,7 @@ export class Simulator {
     const commands: SimCommands = {
       // From the UI and keys: behind a curtain (the automation API resets directly).
       reset: (id) => this.resetBehindCurtain(id),
+      repair: () => this.repairAircraft(),
       setPaused: (paused) => this.setPaused(paused),
       setCameraMode: (mode) => this.setCameraMode(mode),
       setPanelView: (view) => this.setPanelView(view),
@@ -1640,6 +1642,9 @@ export class Simulator {
       // A Career job in progress: "Abandon the job?" first (the restart runs on yes).
       const id = this.physics.scenario.id;
       if (!this.career?.confirmReset(() => this.resetBehindCurtain(id))) this.resetBehindCurtain(id);
+    } else if (e.code === 'Backspace' && e.shiftKey) {
+      e.preventDefault();
+      this.repairAircraft();
     } else if (e.code === 'KeyT') {
       const af = this.physics.autoflight;
       const target = af.adjustAltitude((e.shiftKey ? -100 : 100) * 0.3048);
@@ -1667,6 +1672,27 @@ export class Simulator {
     if (!Number.isFinite(dg)) return;
     const d = (dg * Math.PI) / 180 - this.physics.state.heading;
     this.physics.autoflight.dgOffset = Math.atan2(Math.sin(d), Math.cos(d));
+  }
+
+  /**
+   * Repair the aircraft in place (Shift+Backspace, the menu's Repair button, SimCommands.repair): damage cleared without
+   * restarting the scenario (SimPhysics.repair). Not after a crash (the dialog restarts), not in a lesson (its
+   * checkpoints do that). A Career job keeps its damage report: the repair is still charged at settlement.
+   */
+  repairAircraft(): boolean {
+    const ui = this.systems.ui;
+    if (this.physics.state.crashed) return false;
+    if (this.demo || this.training?.inLesson) {
+      ui.showToast('Repair is not available in a lesson');
+      return false;
+    }
+    const done = this.physics.repair();
+    if (!done) {
+      ui.showToast('Nothing to repair');
+      return false;
+    }
+    ui.showToast(done === 'ground' ? 'Aircraft repaired: back on its wheels, parking brake set' : 'Aircraft repaired');
+    return true;
   }
 
   /** The A key and the UI's autopilot button: hold what the aircraft is doing now, or let go. */
@@ -1992,6 +2018,8 @@ export class Simulator {
           return catchmentFlow.summary;
         },
       },
+      /** Repair the aircraft in place (damage cleared, no restart); false with nothing to repair. */
+      repair: () => sim.repairAircraft(),
       reset(id: ScenarioId) {
         // A scenario reset ends a lesson in progress ('abandoned', logged), as the menu's buttons do.
         sim.training?.end();

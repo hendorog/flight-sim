@@ -460,6 +460,21 @@ describe('the flight model', () => {
     expect(fm.state.damage).toEqual(saved);
     expect(fm.state.wheels[0].load).toBe(0);
     expect(fm.powerplant.units[0].seized).toBe(true);
+    // Repair in place: back on its wheels at rest where it lies, damage gone, engine free (still stopped).
+    const before = { x: fm.state.position.x, y: fm.state.position.y, heading: fm.state.heading };
+    expect(fm.repair()).toBe('ground');
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(fm.state.damage!.legs[0].status).toBe('ok');
+    expect(fm.powerplant.units[0].seized).toBe(false);
+    for (let i = 0; i < 240 * 3; i++) fm.step(1 / 240, { ...controls, parkingBrake: true }, env);
+    expect(fm.state.crashed).toBe(false);
+    expect(fm.damageEvents).toEqual([]);
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(Math.hypot(fm.state.position.x - before.x, fm.state.position.y - before.y)).toBeLessThan(0.5);
+    expect(Math.abs(fm.state.heading - before.heading)).toBeLessThan(0.01);
+    expect(Math.abs(fm.state.altitudeAGL - def.geometry.restHeight)).toBeLessThan(0.06);
+    expect(fm.state.wheels[0].load).toBeGreaterThan(0);
+    expect(fm.repair()).toBeNull();
     // A new flight clears it all.
     fm.reset({ position: { x: 0, y: 0, z: -(120 + 2) }, heading: 0, airspeed: 0, onGround: true, engineRunning: true }, env);
     expect(fm.state.damage!.events).toEqual([]);
