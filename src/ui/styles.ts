@@ -190,7 +190,7 @@ ${FLIGHT_CUES_CSS}
 #fsui button.sel { border-color: var(--accent); background: rgba(82,195,255,.16); }
 
 /* ---------------- Pause menu ---------------- */
-#fsui .menu { width: min(920px, calc(100vw - 32px)); height: min(600px, calc(100vh - 32px)); display: grid; grid-template-columns: 210px 1fr; overflow: hidden; }
+#fsui .menu { width: calc(100vw - 24px); height: calc(100vh - 24px); display: grid; grid-template-columns: 210px 1fr; overflow: hidden; }
 #fsui .menu nav { padding: 22px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; background: rgba(0,0,0,.18); }
 #fsui .menu nav .brand { padding: 0 10px 18px; }
 #fsui .menu nav .brand b { display: block; font-size: 17px; letter-spacing: .02em; }
@@ -212,7 +212,7 @@ ${FLIGHT_CUES_CSS}
 #fsui .scenarios button b { font-size: 14px; }
 #fsui .scenarios button span { font-size: 12px; color: var(--fg-dim); line-height: 1.35; }
 #fsui .scenarios button.current { border-color: var(--accent); background: rgba(82,195,255,.16); cursor: default; }
-#fsui .row { display: grid; grid-template-columns: 150px 1fr 96px; align-items: center; gap: 14px; padding: 7px 0; }
+#fsui .row { max-width: 1100px; display: grid; grid-template-columns: 150px 1fr 96px; align-items: center; gap: 14px; padding: 7px 0; }
 #fsui .row label { color: var(--fg-dim); font-size: 13px; }
 #fsui .row output { text-align: right; font-weight: 600; font-size: 13px; }
 #fsui .chips { display: flex; flex-wrap: wrap; gap: 8px; }

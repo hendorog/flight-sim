@@ -64,6 +64,13 @@ describe('pilot autopilot (A key)', () => {
     expect(Math.abs(s.altitudeMSL - target)).toBeLessThan(40 * FT);
     expect(s.ias / KT).toBeGreaterThan(60);
   }, 60000);
+
+  it('lets the held altitude be set right down to the deck', () => {
+    const p = cruise();
+    p.setAutoflight(true);
+    const deck = p.state.altitudeMSL - p.state.altitudeAGL + 20 * FT;
+    expect(p.autoflight.adjustAltitude(deck - p.autoflight.targetAltitude)).toBeCloseTo(deck, 3);
+  }, 60000);
 });
 
 describe('autoflight take-off', () => {
