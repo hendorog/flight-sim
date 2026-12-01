@@ -7,13 +7,14 @@
 
 import { DEG, KT, clamp, smoothstep, type Vec3 } from '../../core/math';
 import type { WeatherSettings } from '../../core/types';
-import { mountainWavesOf } from '../../core/weatherFields';
+import { frontOf, mountainWavesOf } from '../../core/weatherFields';
 import { sunDirectionNED } from '../../core/world';
 import { gradientWindFactor, windSpeedFactor, windVeer } from './boundaryLayer';
 import { cbSample, cbSeverity, emptyCbSample, type CbSample } from './convection';
 import { gustAt, type GustSample } from './gusts';
 import { hashU32 } from './random';
 import { StormField, type ActiveStorm } from './stormField';
+import { emptyFrontSample, sampleFrontAt, type FrontSample } from './weatherFront';
 import { SmoothedTerrain, type TerrainSample } from './terrainSampler';
 import { thermalUpdraft } from './thermals';
 import { milTurbulenceIntensity, SpectralTurbulence, type TurbulenceIntensity } from './turbulence';
@@ -132,6 +133,11 @@ export class WindField {
   private readonly free: WindNE = { north: 0, east: 0 };
   private readonly gust: GustSample = { speed: 0, angle: 0 };
   private readonly cb: CbSample = emptyCbSample();
+  private readonly frontSample: FrontSample = emptyFrontSample();
+  /** Most recent horizontal sample point & simTime (read by SimEnvironment.atmosphere for cross-frontal temperature/pressure). */
+  lastNorth = 0;
+  lastEast = 0;
+  lastSampleTime = 0;
   /** The storm cells in effect at a point (explicit or derived); shared by sample, stormTurbulence and stormCells. */
   private readonly storms = new StormField();
   private readonly parts: WindBreakdown = {
@@ -185,6 +191,7 @@ export class WindField {
   reset(): void {
     this.lastTime = null;
     this.driftN = this.driftE = 0;
+    this.lastNorth = this.lastEast = this.lastSampleTime = 0;
     this.orography.reset(this.weather);
   }
 
@@ -207,6 +214,11 @@ export class WindField {
   sample(p: Vec3, t: number, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
     const w = this.weather;
     const parts = this.parts;
+    if (!this.horizontalOnly) {
+      this.lastNorth = p.x;
+      this.lastEast = p.y;
+      this.lastSampleTime = t;
+    }
     this.advect(t);
     const ter = this.terrain.sample(p.x, p.y, this.ter);
     const agl = Math.max(MIN_HEIGHT, -p.z - ter.height);
@@ -309,8 +321,21 @@ export class WindField {
       }
     }
 
-    // Discrete gusts, sheared like the mean wind.
-    const g = gustAt(this.gustSeed, t, Math.max(0, w.gustKt - w.windSpeedKt) * KT, this.gust);
+    // Discrete gusts, sheared like the mean wind (with synoptic frontal wind shift, gust surge & lift when a front is set).
+    const front = frontOf(w);
+    let fs: FrontSample | null = null;
+    let gustExcessKt = w.gustKt - w.windSpeedKt;
+    let frontUpdraft = 0;
+    if (front) {
+      fs = sampleFrontAt(front, w, t, p.x, p.y, this.frontSample);
+      const cv = Math.cos(veer);
+      const sv = Math.sin(veer);
+      parts.mean.x += (fs.windDeltaN * cv - fs.windDeltaE * sv) * profile;
+      parts.mean.y += (fs.windDeltaN * sv + fs.windDeltaE * cv) * profile;
+      gustExcessKt = Math.max(gustExcessKt, 0) + fs.gustAddKt;
+      frontUpdraft = fs.updraftMs * (1 - Math.exp(-agl / 180)) * (1 - smoothstep(fs.topM - 400, fs.topM + 1000, altitude));
+    }
+    const g = gustAt(this.gustSeed, t, Math.max(0, gustExcessKt) * KT, this.gust);
     const gs = g.speed * profile;
     parts.gust.x = -gs * Math.cos(from + g.angle);
     parts.gust.y = -gs * Math.sin(from + g.angle);
@@ -321,6 +346,7 @@ export class WindField {
     let cb: CbSample | null = null;
     let severity = w.turbulence;
     if (parts.waveSeverity > severity) severity = parts.waveSeverity;
+    if (fs && fs.turbulence > severity) severity = fs.turbulence;
     if (cells.length) {
       cb = cbSample(cells, p, t, agl, ter.height, w.cloudBaseM, this.cb);
       if (cb.severity > severity) severity = cb.severity;
@@ -351,6 +377,7 @@ export class WindField {
     out.x = parts.mean.x + parts.gust.x + tb.u * toN - tb.v * toE;
     out.y = parts.mean.y + parts.gust.y + tb.u * toE + tb.v * toN;
     if (wv.z !== 0) up += wv.z;
+    if (frontUpdraft !== 0) up += frontUpdraft;
     if (sl.x !== 0 || sl.y !== 0 || sl.z !== 0) {
       out.x += sl.x;
       out.y += sl.y;

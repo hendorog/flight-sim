@@ -13,8 +13,8 @@
 // these applies and the result is the one above.
 
 import type { Vec3 } from '../core/math';
-import type { Environment, SurfaceType, WeatherSettings } from '../core/types';
-import { fogOf, midLayerOf, precipOf, type FogLayer, type MidLayer, type Precip } from '../core/weatherFields';
+import type { AtmosphereSample, Environment, SurfaceType, WeatherSettings } from '../core/types';
+import { fogOf, frontOf, midLayerOf, precipOf, precipPatchyOf, type FogLayer, type MidLayer, type Precip } from '../core/weatherFields';
 import { AIRPORT } from '../core/world';
 import { atmosphereAt, type AtmosphereConditions } from './atmosphere';
 import type { MoistureSample } from './interfaces';
@@ -25,6 +25,7 @@ import type { StormCell } from '../core/types';
 import { NO_STORMS } from '../core/weatherFields';
 import { WindField, type WindFieldOptions } from './weather/windField';
 import { temperatureProfileOf } from './weather/windsAloft';
+import { emptyFrontSample, sampleFrontAt, type FrontSample } from './weather/weatherFront';
 
 /** Terrain queries supplied by the world modules. */
 export interface TerrainProvider {
@@ -74,6 +75,7 @@ export interface SimEnvironment extends Environment {
    * environment and overwritten by the next call.
    */
   moisture(altitudeMSL: number, north?: number, east?: number, time?: number): MoistureSample;
+  atmosphere(altitudeMSL: number, north?: number, east?: number, time?: number): AtmosphereSample;
 }
 
 export function createEnvironment({ weather, terrain, seed = 1, orographyTerrain, referenceSites }: EnvironmentOptions): SimEnvironment {
@@ -85,43 +87,99 @@ export function createEnvironment({ weather, terrain, seed = 1, orographyTerrain
   const mid: MidLayer = { cover: 0, type: 'altostratus', altM: 0 };
   const precip: Precip = { type: 'none', rateMmH: 0 };
   const local = emptyLocalPrecip();
+  const frontSample: FrontSample = emptyFrontSample();
   return {
     windField,
     moisture(altitudeMSL, north = 0, east = 0, time = 0) {
-      let inCloud = weather.cloudCover >= IN_CLOUD_COVER && altitudeMSL >= weather.cloudBaseM && altitudeMSL <= weather.cloudTopM;
-      let cells: readonly StormCell[] = NO_STORMS;
+      const front = frontOf(weather);
+      const patchy = precipPatchyOf(weather);
+      if (!front && !patchy) {
+        let inCloud = weather.cloudCover >= IN_CLOUD_COVER && altitudeMSL >= weather.cloudBaseM && altitudeMSL <= weather.cloudTopM;
+        let cells: readonly StormCell[] = NO_STORMS;
+        if (!inCloud) {
+          const f = fogOf(weather, fog);
+          const m = midLayerOf(weather, mid);
+          cells = windField.stormCells(north, east, time);
+          inCloud =
+            (f.topM > 0 && altitudeMSL - AIRPORT.elevation < f.topM) ||
+            (m.cover >= IN_CLOUD_COVER && Math.abs(altitudeMSL - m.altM) <= MID_LAYER_HALF_DEPTH) ||
+            (cells.length > 0 && inStormCore(cells, north, east, altitudeMSL, time, weather.cloudBaseM));
+        }
+        let spread = 0;
+        if (!inCloud) {
+          const atField = Math.max(0, weather.cloudBaseM - AIRPORT.elevation) / BASE_RISE_PER_K;
+          spread = Math.max(0, atField - SPREAD_LAPSE * (altitudeMSL - AIRPORT.elevation));
+          if (weather.cloudCover < CLEAR_COVER) spread = Math.max(spread, CLEAR_SPREAD);
+          // Falling rain or drizzle saturates the air below the base.
+          const p = precipOf(weather, precip);
+          if (p.rateMmH > 0 && (p.type === 'rain' || p.type === 'drizzle') && altitudeMSL < weather.cloudBaseM) spread = 0;
+          // The storm cells' rain shaft saturates the air under it, from STORM_RAIN_SATURATE_MMH on (continuous in the
+          // rate, so the spread closes across the shaft's edge).
+          if (cells.length > 0 && spread > 0) {
+            const rate = localPrecipAt(weather, cells, time, 0, north, east, altitudeMSL, local).stormRainMmH;
+            if (rate > 0) spread *= 1 - smoothstep(0, STORM_RAIN_SATURATE_MMH, rate);
+          }
+        }
+        moisture.dewPointSpread = spread;
+        moisture.inCloud = inCloud;
+        return moisture;
+      }
+
+      // Spatial path (active weather front and/or cloud-coupled patchy precipitation).
+      let cover = weather.cloudCover;
+      let baseM = weather.cloudBaseM;
+      let topM = weather.cloudTopM;
+      const m = midLayerOf(weather, mid);
+      let midCover = m.cover;
+      let midAltM = m.altM;
+      if (front) {
+        const fs = sampleFrontAt(front, weather, time, north, east, frontSample);
+        cover = fs.cover;
+        baseM = fs.baseM;
+        topM = fs.topM;
+        midCover = fs.midCover;
+        midAltM = fs.midAltM;
+      }
+      let inCloud = cover >= IN_CLOUD_COVER && altitudeMSL >= baseM && altitudeMSL <= topM;
+      const cells = windField.stormCells(north, east, time);
       if (!inCloud) {
         const f = fogOf(weather, fog);
-        const m = midLayerOf(weather, mid);
-        cells = windField.stormCells(north, east, time);
         inCloud =
           (f.topM > 0 && altitudeMSL - AIRPORT.elevation < f.topM) ||
-          (m.cover >= IN_CLOUD_COVER && Math.abs(altitudeMSL - m.altM) <= MID_LAYER_HALF_DEPTH) ||
-          (cells.length > 0 && inStormCore(cells, north, east, altitudeMSL, time, weather.cloudBaseM));
+          (midCover >= IN_CLOUD_COVER && Math.abs(altitudeMSL - midAltM) <= MID_LAYER_HALF_DEPTH) ||
+          (cells.length > 0 && inStormCore(cells, north, east, altitudeMSL, time, baseM));
       }
       let spread = 0;
       if (!inCloud) {
-        const atField = Math.max(0, weather.cloudBaseM - AIRPORT.elevation) / BASE_RISE_PER_K;
+        const atField = Math.max(0, baseM - AIRPORT.elevation) / BASE_RISE_PER_K;
         spread = Math.max(0, atField - SPREAD_LAPSE * (altitudeMSL - AIRPORT.elevation));
-        if (weather.cloudCover < CLEAR_COVER) spread = Math.max(spread, CLEAR_SPREAD);
-        // Falling rain or drizzle saturates the air below the base.
-        const p = precipOf(weather, precip);
-        if (p.rateMmH > 0 && (p.type === 'rain' || p.type === 'drizzle') && altitudeMSL < weather.cloudBaseM) spread = 0;
-        // The storm cells' rain shaft saturates the air under it, from STORM_RAIN_SATURATE_MMH on (continuous in the
-        // rate, so the spread closes across the shaft's edge).
-        if (cells.length > 0 && spread > 0) {
-          const rate = localPrecipAt(weather, cells, time, 0, north, east, altitudeMSL, local).stormRainMmH;
-          if (rate > 0) spread *= 1 - smoothstep(0, STORM_RAIN_SATURATE_MMH, rate);
+        if (cover < CLEAR_COVER) spread = Math.max(spread, CLEAR_SPREAD);
+        if (spread > 0) {
+          const lp = localPrecipAt(weather, cells, time, 0, north, east, altitudeMSL, local);
+          if (lp.rateMmH > 0 && (lp.type === 'rain' || lp.type === 'drizzle')) {
+            spread *= 1 - smoothstep(0, STORM_RAIN_SATURATE_MMH, lp.rateMmH);
+          }
         }
       }
       moisture.dewPointSpread = spread;
       moisture.inCloud = inCloud;
       return moisture;
     },
-    atmosphere(altitudeMSL) {
-      conditions.isaDeviation = weather.isaDeviation;
-      conditions.seaLevelPressure = weather.qnhHpa * 100;
-      // The temperatures of the manual wind-aloft levels, when any (windsAloft.ts); absent, the uniform deviation.
+    atmosphere(altitudeMSL, north, east, time) {
+      const front = frontOf(weather);
+      if (!front) {
+        conditions.isaDeviation = weather.isaDeviation;
+        conditions.seaLevelPressure = weather.qnhHpa * 100;
+        // The temperatures of the manual wind-aloft levels, when any (windsAloft.ts); absent, the uniform deviation.
+        conditions.profile = temperatureProfileOf(weather);
+        return atmosphereAt(altitudeMSL, conditions);
+      }
+      const n = north ?? windField.lastNorth;
+      const e = east ?? windField.lastEast;
+      const t = time ?? windField.lastSampleTime;
+      const fs = sampleFrontAt(front, weather, t, n, e, frontSample);
+      conditions.isaDeviation = weather.isaDeviation + fs.tempDeltaK;
+      conditions.seaLevelPressure = (weather.qnhHpa + fs.qnhDeltaHpa) * 100;
       conditions.profile = temperatureProfileOf(weather);
       return atmosphereAt(altitudeMSL, conditions);
     },

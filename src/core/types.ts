@@ -565,6 +565,26 @@ export type CloudType = 'auto' | 'stratus' | 'stratocumulus' | 'cumulus' | 'towe
 export type MidCloudType = 'altostratus' | 'altocumulus';
 /** Stratiform precipitation from the low layer. */
 export type PrecipType = 'none' | 'drizzle' | 'rain' | 'snow';
+/** Synoptic weather-front kind. */
+export type WeatherFrontType = 'cold' | 'warm';
+
+/**
+ * A synoptic weather front advancing across the world (WeatherSettings.front). Position `offsetM` is signed distance
+ * (m) from the airport origin along the propagation vector (FROM `fromDeg` toward `fromDeg + 180`) at simulation
+ * time 0: negative = upwind (approaching the airport), positive = downwind (already past the airport). Immutable:
+ * writers replace `front`, never mutate it in place.
+ */
+export interface WeatherFront {
+  readonly type: WeatherFrontType;
+  /** Signed distance of the surface frontal boundary along its propagation vector at simTime 0, m (-100000..100000). */
+  readonly offsetM: number;
+  /** Direction the front advances FROM, degrees true (0..360). */
+  readonly fromDeg: number;
+  /** Propagation speed of the front, kt (0..50). */
+  readonly speedKt: number;
+  /** Baroclinic strength of the front, 0.1..1 (scales cloud wall height, rainband rate, wind shift and temperature contrast). */
+  readonly strength: number;
+}
 
 /**
  * A cumulonimbus cell. Position is NED metres from the world origin at simTime 0; the cell moves at
@@ -643,6 +663,13 @@ export interface WeatherSettings {
   precipType?: PrecipType;
   /** Precipitation rate, mm/h liquid-water equivalent, 0..50 (optional; absent = 0). */
   precipRateMmH?: number;
+  /**
+   * Localize precipitation into cloud-coupled patches and showers with visible 3D rain/snow curtains strictly under
+   * clouds (optional; absent or false keeps legacy horizontally uniform stratiform precipitation).
+   */
+  precipPatchy?: boolean;
+  /** Synoptic weather front advancing across the world (optional; absent = none). Read through frontOf(). */
+  front?: WeatherFront;
   /** Ground fog layer depth above the field elevation (AIRPORT.elevation), m, 0..300 (optional; absent or 0 = none). */
   fogTopM?: number;
   /** Visibility inside the fog layer, m, 50..1000 (optional; absent = 200). visibilityM stays the prevailing visibility. */

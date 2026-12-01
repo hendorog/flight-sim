@@ -11,7 +11,8 @@
 
 import * as THREE from 'three';
 import type { SimContext } from '../../core/context';
-import { effectiveVisibilityM } from '../../core/weatherFields';
+import { effectiveVisibilityM, frontOf } from '../../core/weatherFields';
+import { emptyFrontSample, sampleFrontAt } from '../../physics/weather/weatherFront';
 import { FullscreenPass, passMaterial } from '../post/FullscreenPass';
 import { Celestial } from './celestial';
 import { CloudSky } from './cloudSky';
@@ -21,6 +22,7 @@ import { ATMOSPHERE_TOP_KM, EARTH_RADIUS_KM, SUN_ILLUMINANCE_TOA, atmospherePara
 
 /** Moonlight is slightly redder than sunlight: lunar albedo rises toward the red (normalised to Y = 1). */
 export const MOON_TINT = new THREE.Vector3(1.07, 0.99, 0.88);
+const _atmFront = emptyFrontSample();
 
 function lutTarget(w: number, h: number): THREE.WebGLRenderTarget {
   return new THREE.WebGLRenderTarget(w, h, {
@@ -130,7 +132,15 @@ export class Atmosphere {
 
     const prevTarget = this.renderer.getRenderTarget();
     // Precipitation lowers the visibility the aerosol load is fitted to; without it this is w.visibilityM itself.
-    const visibilityM = effectiveVisibilityM(w);
+    // When a synoptic front is active, follow the camera's local air-mass visibility (quantized to ~2 % steps so LUTs only rebuild across meaningful shifts).
+    let visibilityM = effectiveVisibilityM(w);
+    const front = frontOf(w);
+    if (front) {
+      const cam = ctx.camera.matrixWorld.elements;
+      const fs = sampleFrontAt(front, w, ctx.simTime ?? 0, -cam[14], cam[12], _atmFront);
+      const raw = Math.max(100, Math.min(fs.visibilityM, visibilityM < w.visibilityM ? visibilityM : fs.visibilityM));
+      visibilityM = Math.exp(Math.round(Math.log(raw) * 50) / 50);
+    }
     if (visibilityM !== this.visibility) this.rebuildStaticLuts(visibilityM);
     this.renderSkyView(this.skyViewSun, this.celestial.sunDir, this.sunIlluminance);
     this.renderSkyView(this.skyViewMoon, this.celestial.moonDir, this.moonIlluminance);

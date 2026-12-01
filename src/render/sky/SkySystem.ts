@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import type { QualityLevel, SimContext, Subsystem } from '../../core/context';
 import { AIRPORT } from '../../core/world';
-import { CLOUD_TYPE_PROFILES, cloudTypeOf, effectiveVisibilityM, midLayerOf, type MidLayer } from '../../core/weatherFields';
+import { CLOUD_TYPE_PROFILES, cloudTypeOf, effectiveVisibilityM, frontOf, midLayerOf, type MidLayer } from '../../core/weatherFields';
+import { emptyFrontSample, sampleFrontAt } from '../../physics/weather/weatherFront';
 import { extendedLayerTopM, midSheetTau } from '../clouds/cloudModel';
 import { overheadSkyFactors, stormOverheadTau } from '../weather/stormShade';
 import { Atmosphere } from './Atmosphere';
@@ -55,6 +56,7 @@ const _lightE: [number, number, number] = [0, 0, 0];
 const _overhead = { sky: 1, light: 0 };
 const _size = new THREE.Vector2();
 const _mid: MidLayer = { cover: 0, type: 'altostratus', altM: 0 };
+const _skyFront = emptyFrontSample();
 
 export class SkySystem implements Subsystem {
   private atmosphere!: Atmosphere;
@@ -163,14 +165,32 @@ export class SkySystem implements Subsystem {
     directLight(p, layerKm, keyDir, moonLeads ? a.moonIlluminance : a.sunIlluminance, _layerLight).toArray(_lightE);
     const clouds = a.cloudSky;
     // The mid-level sheet enters the sky model when it lies above the extended layer top, the test the clouds
-    // module draws it by (CloudModel.midAboveLayer).
+    // module draws it by (CloudModel.midAboveLayer). When a synoptic front is active, evaluate the local cloud &
+    // mid-sheet deck at the camera so sunshine and overcast shading follow frontal passage overhead.
     const mid = midLayerOf(w, _mid);
-    const topM = Math.max(w.cloudTopM, w.cloudBaseM + 100);
-    const midCover = mid.cover > 0 && mid.altM > extendedLayerTopM(w) ? mid.cover : 0;
+    const front = frontOf(w);
+    let localCover = w.cloudCover;
+    let localBaseM = Math.min(w.cloudBaseM, w.cloudTopM - 100);
+    let topM = Math.max(w.cloudTopM, w.cloudBaseM + 100);
+    let midCover = mid.cover > 0 && mid.altM > extendedLayerTopM(w) ? mid.cover : 0;
+    let midAltM = mid.altM;
+    let midTau = midSheetTau(mid.cover, mid.type);
+    let extScale = CLOUD_TYPE_PROFILES[cloudTypeOf(w)].extinctionScale;
+    if (front) {
+      const camEl = ctx.camera.matrixWorld.elements;
+      const fs = sampleFrontAt(front, w, ctx.simTime ?? 0, -camEl[14], camEl[12], _skyFront);
+      localCover = fs.cover;
+      localBaseM = fs.baseM;
+      topM = fs.topM;
+      midAltM = fs.midAltM;
+      midCover = fs.midCover > 0 && fs.midAltM > fs.topM ? fs.midCover : 0;
+      midTau = midSheetTau(fs.midCover, 'altostratus');
+      extScale *= fs.extinctionScale;
+    }
     clouds.update(
       {
-        cover: w.cloudCover,
-        baseM: Math.min(w.cloudBaseM, w.cloudTopM - 100),
+        cover: localCover,
+        baseM: localBaseM,
         topM,
         cameraAltitudeM: a.cameraAltitude,
         lightMu: keyDir.y,
@@ -179,10 +199,10 @@ export class SkySystem implements Subsystem {
         lightE: _lightE,
         hazeExtinction: sky.hazeExtinction,
         hazeScaleHeight: sky.hazeScaleHeight,
-        extinctionScale: CLOUD_TYPE_PROFILES[cloudTypeOf(w)].extinctionScale,
+        extinctionScale: extScale,
         midCover,
-        midAltM: mid.altM,
-        midTau: midSheetTau(mid.cover, mid.type),
+        midAltM,
+        midTau,
       },
       this.bands,
     );

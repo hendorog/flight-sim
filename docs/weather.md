@@ -239,6 +239,8 @@ all read as the default in the last column.
 | `midAltM` | number | m MSL | 0..15000 | max(4500, `cloudTopM` + 1000) |
 | `precipType` | `'none' \| 'drizzle' \| 'rain' \| 'snow'` | | | `'none'` |
 | `precipRateMmH` | number | mm/h liquid-water equivalent | 0..50 | 0; also 0 whenever `precipType` reads as `'none'` |
+| `precipPatchy` | boolean | | | `false` when absent; when `true`, precipitation falls only inside cloud-coupled shower/rainband patches below cloud tops, with ray-marched 3D sub-cloud curtains (`rainField.ts`) |
+| `front` | `WeatherFront` | | `type: 'cold' \| 'warm'`, `offsetM` -100..100 km, `fromDeg` 0..360, `speedKt` 0..50, `strength` 0.1..1 | absent: no synoptic front (`weatherFront.ts`) |
 | `fogTopM` | number | m above `AIRPORT.elevation` (120 m) | 0..300 | 0 (no fog) |
 | `fogVisibilityM` | number | m | 50..1000 | 200 |
 | `storms` | `readonly StormCell[]` | | first 6 entries (`MAX_STORMS`) read | absent: cells derived from the conditions; an array (also empty) replaces them |

@@ -15,7 +15,8 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { QualityLevel, ReprojectionLayer, SceneEffect, SimContext } from '../../core/context';
 import type { WeatherSettings } from '../../core/types';
-import { CLOUD_TYPE_PROFILES, cloudTypeOf, effectiveVisibilityM, midLayerOf, type MidLayer } from '../../core/weatherFields';
+import { CLOUD_TYPE_PROFILES, cloudTypeOf, effectiveVisibilityM, frontOf, midLayerOf, type MidLayer } from '../../core/weatherFields';
+import { emptyFrontSample, sampleFrontAt } from '../../physics/weather/weatherFront';
 import { Atmosphere } from '../sky/Atmosphere';
 import { DECK_CLOSE, midSheetTransmission } from '../sky/cloudSky';
 import { transmittanceToSpace } from '../sky/transmittance';
@@ -107,6 +108,7 @@ export function cirrusCover(w: WeatherSettings): number {
 
 const _mid: MidLayer = { cover: 0, type: 'altostratus', altM: 0 };
 const _midT: [number, number] = [1, 1];
+const _frontCam = emptyFrontSample();
 
 /**
  * How far the haze in front of the low layer is taken as the terrain's (march uDeckHaze), 0..1: the deck's closure
@@ -332,7 +334,7 @@ export class CloudsEffect implements SceneEffect {
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
 
-    if ((ctx.weather.cloudCover <= 0 && cirrusCover(ctx.weather) <= 0 && midLayerOf(ctx.weather, _mid).cover <= 0) || !this.noise) {
+    if ((ctx.weather.cloudCover <= 0 && cirrusCover(ctx.weather) <= 0 && midLayerOf(ctx.weather, _mid).cover <= 0 && !frontOf(ctx.weather)) || !this.noise) {
       this.historyValid = false;
       this.layer = null;
       this.shadow.uniforms.cloudShadowLight.value.w = 0;
@@ -351,7 +353,7 @@ export class CloudsEffect implements SceneEffect {
       // a zero strength switches it off.
       // The shadow map (40 km, ~80 m texels) changes slowly: it is re-rendered every other frame, and at once
       // after a jump of the camera.
-      if (layer.w > 0 || this.shadow.midTransmission < 1) this.shadow.render(renderer, this.camPos, this.lightDir, layer.x, this.shadowStrength(ctx), this.frame % 2 === 0 || !this.historyValid);
+      if (layer.w > 0 || this.shadow.midTransmission < 1 || frontOf(ctx.weather)) this.shadow.render(renderer, this.camPos, this.lightDir, layer.x, this.shadowStrength(ctx), this.frame % 2 === 0 || !this.historyValid);
       else this.shadow.uniforms.cloudShadowLight.value.w = 0;
 
       const m = this.marchMat.uniforms;
@@ -609,7 +611,13 @@ export class CloudsEffect implements SceneEffect {
     // Fade distant clouds like the aerial-perspective pass fades terrain (ctx.sky haze parameters).
     if (sky.hazeExtinction > 0 && sky.hazeScaleHeight > 0) this.haze.set(sky.hazeExtinction, sky.hazeScaleHeight);
     else this.haze.set(HAZE_CONTRAST / Math.max(effectiveVisibilityM(w), 100), HAZE_SCALE_HEIGHT);
-    m.uDeckHaze.value = deckHaze(w);
+    const front = frontOf(w);
+    if (front) {
+      const fs = sampleFrontAt(front, w, ctx.simTime, -this.camPos.z, this.camPos.x, _frontCam);
+      m.uDeckHaze.value = THREE.MathUtils.smoothstep(fs.cover, DECK_CLOSE[0], DECK_CLOSE[1]) * fs.deck;
+    } else {
+      m.uDeckHaze.value = deckHaze(w);
+    }
     const mid = this.model.mid;
     const cirrusAlt = Math.max(CIRRUS_ALTITUDE, layer.y + 2_000);
     (m.uCirrus.value as THREE.Vector2).set(cirrusCover(w), this.model.midAboveLayer ? Math.max(cirrusAlt, mid.altM + CIRRUS_ABOVE_MID) : cirrusAlt);

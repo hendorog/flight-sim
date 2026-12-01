@@ -13,8 +13,17 @@
 // The training presets (training/content/weatherPresets.ts, lesson weather) are a separate table.
 
 import { DEG, KT, clamp } from '../core/math';
-import type { StormCell, WeatherSettings } from '../core/types';
-import { MAX_STORMS, NEUTRAL_EXTRAS, NO_STORMS, deriveCloudTop } from '../core/weatherFields';
+import type { StormCell, WeatherFront, WeatherSettings } from '../core/types';
+import {
+  FRONT_OFFSET_MAX_M,
+  FRONT_SPEED_MAX_KT,
+  FRONT_STRENGTH_MIN,
+  MAX_STORMS,
+  NEUTRAL_EXTRAS,
+  NO_STORMS,
+  deriveCloudTop,
+  isWeatherFront,
+} from '../core/weatherFields';
 
 /** A free-flight preset: `settings` is assigned over the live weather; keys it lacks keep their value. */
 export interface WeatherPreset {
@@ -63,15 +72,31 @@ const backShift = (c: StormCell, t: number): StormCell => {
 
 const cells = (list: readonly StormCell[]): readonly StormCell[] => Object.freeze(list.slice(0, MAX_STORMS).map(stormCell));
 
+/** A frozen WeatherFront with every number clamped to its documented range (`fromDeg` wrapped to `[0, 360)`). */
+export function weatherFront(f: WeatherFront): WeatherFront {
+  return Object.freeze({
+    type: f.type === 'warm' ? 'warm' : 'cold',
+    offsetM: clamp(f.offsetM, -FRONT_OFFSET_MAX_M, FRONT_OFFSET_MAX_M),
+    fromDeg: ((f.fromDeg % 360) + 360) % 360,
+    speedKt: clamp(f.speedKt, 0, FRONT_SPEED_MAX_KT),
+    strength: clamp(f.strength, FRONT_STRENGTH_MIN, 1),
+  });
+}
+
+/** `f` shifted along its propagation axis by `dt` s so `frontPositionAt(result, tNew) === frontPositionAt(f, tOld)` (`dt = tNew - tOld`). */
+const shiftFront = (f: WeatherFront, dt: number): WeatherFront =>
+  weatherFront({ ...f, offsetM: f.offsetM - f.speedKt * KT * dt });
+
 /**
- * Move the live weather's storm cells, in place, from a clock reading `tOld` to `tNew` (s), so each cell stays where
- * it is when the simulation clock is set back (a scenario reset sets it to 0): stormCentreAt(new, tNew) equals
- * stormCentreAt(old, tOld). Without cells, or with tOld === tNew, the weather is left untouched.
+ * Move the live weather's storm cells and synoptic front, in place, from a clock reading `tOld` to `tNew` (s), so each
+ * stays where it is when the simulation clock is set back (a scenario reset sets it to 0): stormCentreAt(new, tNew)
+ * equals stormCentreAt(old, tOld), and frontPositionAt(new, tNew) equals frontPositionAt(old, tOld).
  */
 export function reanchorStorms(weather: WeatherSettings, tOld: number, tNew: number): WeatherSettings {
+  if (tOld === tNew) return weather;
   const list = weather.storms;
-  if (!list || list.length === 0 || tOld === tNew) return weather;
-  weather.storms = cells(list.map((c) => backShift(c, tNew - tOld)));
+  if (list && list.length > 0) weather.storms = cells(list.map((c) => backShift(c, tNew - tOld)));
+  if (isWeatherFront(weather.front)) weather.front = shiftFront(weather.front, tNew - tOld);
   return weather;
 }
 
@@ -89,8 +114,67 @@ const PRESETS: WeatherPreset[] = [
   // Calm dawn with a 60 m fog layer over the field; 8 km prevailing visibility above it.
   { id: 'fog', name: 'Radiation fog', settings: { ...NEUTRAL_EXTRAS, windSpeedKt: 0, gustKt: 0, turbulence: 0.03, cloudCover: 0, cirrusCover: 0, visibilityM: 8000, fogTopM: 60, fogVisibilityM: 200, timeOfDay: 6.5 } },
   { id: 'drizzle', name: 'Low stratus & drizzle', settings: { ...NEUTRAL_EXTRAS, cloudType: 'stratus', cloudCover: 1, cloudBaseM: 250, cloudTopM: 700, cirrusCover: 0, precipType: 'drizzle', precipRateMmH: 0.5 } },
-  { id: 'rain', name: 'Rain', settings: { ...NEUTRAL_EXTRAS, cloudType: 'nimbostratus', cloudCover: 1, cloudBaseM: 600, cloudTopM: 3000, cirrusCover: 0, precipType: 'rain', precipRateMmH: 4, midType: 'altostratus', midCover: 0.9, midAltM: 4500 } },
-  { id: 'snow', name: 'Snow', settings: { ...NEUTRAL_EXTRAS, cloudType: 'nimbostratus', cloudCover: 1, cirrusCover: 0, isaDeviation: -20, precipType: 'snow', precipRateMmH: 2, visibilityM: 4000 } },
+  { id: 'rain', name: 'Rain', settings: { ...NEUTRAL_EXTRAS, cloudType: 'nimbostratus', cloudCover: 1, cloudBaseM: 600, cloudTopM: 3000, cirrusCover: 0, precipType: 'rain', precipRateMmH: 4, precipPatchy: true, midType: 'altostratus', midCover: 0.9, midAltM: 4500 } },
+  { id: 'snow', name: 'Snow', settings: { ...NEUTRAL_EXTRAS, cloudType: 'nimbostratus', cloudCover: 1, cirrusCover: 0, isaDeviation: -20, precipType: 'snow', precipRateMmH: 2, precipPatchy: true, visibilityM: 4000 } },
+  // Broken cumulus/congestus with localized 3D rain shafts strictly under clouds and sunlit gaps between showers.
+  {
+    id: 'showers',
+    name: 'Passing showers',
+    settings: {
+      ...NEUTRAL_EXTRAS,
+      windDirectionDeg: 250,
+      windSpeedKt: 14,
+      gustKt: 20,
+      turbulence: 0.25,
+      cloudCover: 0.48,
+      cloudBaseM: 1050,
+      cloudTopM: 2250,
+      cirrusCover: 0.15,
+      visibilityM: 45_000,
+      precipType: 'rain',
+      precipRateMmH: 6,
+      precipPatchy: true,
+    },
+  },
+  // Approaching sharp cold front ~11 km WNW of the airfield: towering dark cloud wall, narrow heavy rainband, wind veer and crisp post-frontal clearing.
+  {
+    id: 'coldfront',
+    name: 'Cold front',
+    settings: {
+      ...NEUTRAL_EXTRAS,
+      windDirectionDeg: 220,
+      windSpeedKt: 13,
+      gustKt: 18,
+      turbulence: 0.25,
+      isaDeviation: 4,
+      cloudCover: 0.32,
+      cloudBaseM: 1250,
+      cloudTopM: 2400,
+      cirrusCover: 0.2,
+      visibilityM: 35_000,
+      front: weatherFront({ type: 'cold', offsetM: -11_000, fromDeg: 295, speedKt: 20, strength: 0.85 }),
+    },
+  },
+  // Approaching synoptic warm front ~16 km WSW: high leading cirrus thickening into sloping altostratus and low dark nimbostratus rain.
+  {
+    id: 'warmfront',
+    name: 'Warm front',
+    settings: {
+      ...NEUTRAL_EXTRAS,
+      cloudType: 'stratocumulus',
+      windDirectionDeg: 140,
+      windSpeedKt: 11,
+      gustKt: 15,
+      turbulence: 0.2,
+      isaDeviation: -1,
+      cloudCover: 0.35,
+      cloudBaseM: 1500,
+      cloudTopM: 2700,
+      cirrusCover: 0.35,
+      visibilityM: 30_000,
+      front: weatherFront({ type: 'warm', offsetM: -16_000, fromDeg: 245, speedKt: 15, strength: 0.85 }),
+    },
+  },
   // Conditions the stormField derivation turns into activity 1: a July afternoon (15:00, day 196), ISA + 8 K, a
   // towering cumulus layer at cover 0.3 from a 900 m base to 2600 m (drawn to 5150 m), wind from 240 at 8 kt.
   {
@@ -126,6 +210,7 @@ export function applyWeatherPreset(weather: WeatherSettings, preset: WeatherPres
   const values: Partial<WeatherSettings> = { ...preset.settings };
   deriveCloudTop(values, weather);
   if (t !== 0 && values.storms && values.storms.length > 0) values.storms = cells(values.storms.map((c) => backShift(c, t)));
+  if (t !== 0 && isWeatherFront(values.front)) values.front = shiftFront(values.front, t);
   return Object.assign(weather, values);
 }
 

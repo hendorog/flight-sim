@@ -11,12 +11,12 @@ import { R22_DEMOS, DEMO_TITLES, type R22DemoId } from '../sim/rotorcraft/flight
 import { AIRCRAFT_CATALOGUE, AIRCRAFT_PREF_KEY, aircraftSummary } from '../aircraft/registry';
 import type { AircraftDefinition, AircraftPresentation, AircraftSummary } from '../aircraft/types';
 import type { CameraMode, QualityLevel, ScenarioId, SimContext } from '../core/context';
-import { DEG } from '../core/math';
-import { DEFAULT_AIRCRAFT_ID, type CloudType, type MidCloudType, type PrecipType, type WeatherSettings } from '../core/types';
-import { FOG_TOP_MAX_M, FOG_VIS_MAX_M, FOG_VIS_MIN_M, NO_STORMS, PRECIP_RATE_MAX_MMH, cloudTypeOf, fogOf, midLayerOf, mountainWavesOf, precipOf, stormsOf, type FogLayer, type MidLayer, type Precip } from '../core/weatherFields';
+import { DEG, KT } from '../core/math';
+import { DEFAULT_AIRCRAFT_ID, type CloudType, type MidCloudType, type PrecipType, type WeatherFrontType, type WeatherSettings } from '../core/types';
+import { FOG_TOP_MAX_M, FOG_VIS_MAX_M, FOG_VIS_MIN_M, NO_STORMS, PRECIP_RATE_MAX_MMH, cloudTypeOf, fogOf, frontOf, frontPositionAt, midLayerOf, mountainWavesOf, precipOf, precipPatchyOf, stormsOf, type FogLayer, type MidLayer, type Precip } from '../core/weatherFields';
 import { MENU_ALOFT_LEVELS_FT, aloftEdit, aloftRows, derivedTable } from './windsAloftTable';
 import { convectiveState, emptyConvectiveState, proceduralStorms } from '../physics/weather/stormField';
-import { WEATHER_PRESETS, applyWeatherPreset } from '../sim/weatherPresets';
+import { WEATHER_PRESETS, applyWeatherPreset, weatherFront } from '../sim/weatherPresets';
 import type { SchoolCommand } from '../training/types';
 import type { CareerMenuLink } from '../career/types';
 import { AIRPORT, sunDirectionNED } from '../core/world';
@@ -1057,8 +1057,13 @@ export class PauseMenu {
       (v) =>
         edit((x) => {
           x.precipType = v;
-          if (v === 'none') x.precipRateMmH = 0;
-          else if (!((x.precipRateMmH ?? 0) > 0)) x.precipRateMmH = MENU_PRECIP_RATE_MMH[v];
+          if (v === 'none') {
+            x.precipRateMmH = 0;
+          } else {
+            if (!((x.precipRateMmH ?? 0) > 0)) x.precipRateMmH = MENU_PRECIP_RATE_MMH[v];
+            if (x.precipPatchy === undefined) x.precipPatchy = true;
+            if (x.cloudCover < 0.25) x.cloudCover = 0.4;
+          }
         }),
     );
     // Rate on a log scale (slider value log10(mm/h)); the left end, below 0.1 mm/h, is none.
@@ -1074,13 +1079,115 @@ export class PauseMenu {
         edit((x) => {
           const rate = precipSliderRate(v);
           x.precipRateMmH = rate;
-          if (rate > 0 && precipOf(x, precip).type === 'none') x.precipType = 'rain';
-          else if (rate === 0) x.precipType = 'none';
+          if (rate > 0 && precipOf(x, precip).type === 'none') {
+            x.precipType = 'rain';
+            if (x.precipPatchy === undefined) x.precipPatchy = true;
+            if (x.cloudCover < 0.25) x.cloudCover = 0.4;
+          } else if (rate === 0) x.precipType = 'none';
         }),
       (v) => {
         const r = precipSliderRate(v);
         return r <= 0 ? 'none' : `${r < 1 ? r.toFixed(1) : Math.round(r)} mm/h`;
       },
+    );
+    chipRow<'patchy' | 'uniform'>(
+      [['patchy', 'Under clouds (patchy)'], ['uniform', 'Uniform sheet']],
+      () => (precipPatchyOf(w()) ? 'patchy' : 'uniform'),
+      (v) => edit((x) => (x.precipPatchy = v === 'patchy')),
+    );
+
+    el('h3', '', p, 'Weather fronts');
+    el(
+      'p',
+      'sub',
+      p,
+      'Cold fronts advance as a steep towering cloud wall with a narrow heavy rainband, wind veer and crisp clearing behind; warm fronts approach with high cirrus, sloping altostratus and steady nimbostratus rain.',
+    );
+    const defaultFront = (kind: WeatherFrontType, tSim: number) =>
+      weatherFront({
+        type: kind,
+        offsetM: (kind === 'cold' ? -11_000 : -16_000) - (kind === 'cold' ? 20 : 15) * KT * tSim,
+        fromDeg: kind === 'cold' ? 295 : 245,
+        speedKt: kind === 'cold' ? 20 : 15,
+        strength: 0.85,
+      });
+    chipRow<'none' | WeatherFrontType>(
+      [['none', 'No front'], ['cold', 'Cold front'], ['warm', 'Warm front']],
+      () => frontOf(w())?.type ?? 'none',
+      (v) =>
+        edit((x) => {
+          const tSim = this.host.ctx.simTime ?? 0;
+          if (v === 'none') {
+            x.front = undefined;
+          } else {
+            const cur = frontOf(x);
+            if (cur) {
+              const livePos = frontPositionAt(cur, tSim);
+              x.front = weatherFront({ ...cur, type: v, offsetM: livePos - cur.speedKt * KT * tSim });
+            } else {
+              x.front = defaultFront(v, tSim);
+            }
+          }
+        }),
+    );
+    this.slider(
+      p,
+      'Front position',
+      [-45, 45, 1],
+      () => {
+        const cur = frontOf(w());
+        return cur ? Math.round(frontPositionAt(cur, this.host.ctx.simTime ?? 0) / 1000) : -12;
+      },
+      (km) =>
+        edit((x) => {
+          const tSim = this.host.ctx.simTime ?? 0;
+          const cur = frontOf(x) ?? defaultFront('cold', tSim);
+          x.front = weatherFront({ ...cur, offsetM: km * 1000 - cur.speedKt * KT * tSim });
+        }),
+      (km) => {
+        if (!frontOf(w())) return 'off';
+        return km < 0 ? `${Math.abs(Math.round(km))} km upwind` : km > 0 ? `${Math.round(km)} km past` : 'overhead';
+      },
+    );
+    this.slider(
+      p,
+      'Front direction',
+      [0, 360, 5],
+      () => frontOf(w())?.fromDeg ?? 295,
+      (deg) =>
+        edit((x) => {
+          const tSim = this.host.ctx.simTime ?? 0;
+          const cur = frontOf(x) ?? defaultFront('cold', tSim);
+          x.front = weatherFront({ ...cur, fromDeg: deg % 360 });
+        }),
+      (deg) => (frontOf(w()) ? `${String(Math.round(deg) % 360).padStart(3, '0')}°` : 'off'),
+    );
+    this.slider(
+      p,
+      'Front speed',
+      [0, 40, 1],
+      () => frontOf(w())?.speedKt ?? 20,
+      (kt) =>
+        edit((x) => {
+          const tSim = this.host.ctx.simTime ?? 0;
+          const cur = frontOf(x) ?? defaultFront('cold', tSim);
+          const livePos = frontPositionAt(cur, tSim);
+          x.front = weatherFront({ ...cur, speedKt: kt, offsetM: livePos - kt * KT * tSim });
+        }),
+      (kt) => (frontOf(w()) ? `${Math.round(kt)} kt` : 'off'),
+    );
+    this.slider(
+      p,
+      'Front strength',
+      [0.2, 1, 0.05],
+      () => frontOf(w())?.strength ?? 0.85,
+      (s) =>
+        edit((x) => {
+          const tSim = this.host.ctx.simTime ?? 0;
+          const cur = frontOf(x) ?? defaultFront('cold', tSim);
+          x.front = weatherFront({ ...cur, strength: s });
+        }),
+      (s) => (frontOf(w()) ? `${Math.round(s * 100)} %` : 'off'),
     );
     this.slider(p, 'Ground fog depth', [0, FOG_TOP_MAX_M, 10], () => fogOf(w(), fog).topM, (v) => edit((x) => (x.fogTopM = v)), (v) =>
       v <= 0 ? 'none' : `${Math.round(v / 0.3048 / 10) * 10} ft`,

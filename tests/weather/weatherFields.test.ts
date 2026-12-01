@@ -13,9 +13,13 @@ import {
   deriveCloudTop,
   effectiveVisibilityM,
   fogOf,
+  frontOf,
+  frontPositionAt,
+  isWeatherFront,
   midLayerOf,
   precipExtinctionPerM,
   precipOf,
+  precipPatchyOf,
   sanitizeExtras,
   stormCentreAt,
   stormsOf,
@@ -185,7 +189,21 @@ describe('deriveCloudTop', () => {
 
 describe('NEUTRAL_EXTRAS and sanitizeExtras', () => {
   it('NEUTRAL_EXTRAS holds exactly the optional keys, each reading as absent', () => {
-    const keys = ['cloudType', 'midCover', 'midType', 'midAltM', 'precipType', 'precipRateMmH', 'fogTopM', 'fogVisibilityM', 'storms', 'windsAloft', 'mountainWaves'];
+    const keys = [
+      'cloudType',
+      'midCover',
+      'midType',
+      'midAltM',
+      'precipType',
+      'precipRateMmH',
+      'precipPatchy',
+      'front',
+      'fogTopM',
+      'fogVisibilityM',
+      'storms',
+      'windsAloft',
+      'mountainWaves',
+    ];
     expect(Object.keys(NEUTRAL_EXTRAS)).toEqual(keys);
     expect([...WEATHER_EXTRA_KEYS]).toEqual(keys);
     expect(Object.isFrozen(NEUTRAL_EXTRAS)).toBe(true);
@@ -193,6 +211,8 @@ describe('NEUTRAL_EXTRAS and sanitizeExtras', () => {
     expect(cloudTypeOf(w)).toBe('auto');
     expect(midLayerOf(w, mid()).cover).toBe(0);
     expect(precipOf(w, precip()).rateMmH).toBe(0);
+    expect(precipPatchyOf(w)).toBe(false);
+    expect(frontOf(w)).toBeUndefined();
     expect(fogOf(w, fog()).topM).toBe(0);
     expect(stormsOf(w)).toBe(NO_STORMS);
     expect(windsAloftOf(w)).toBeUndefined();
@@ -277,5 +297,26 @@ describe('windsAloft and mountainWaves', () => {
     expect(mountainWavesOf(withFields({ mountainWaves: -1 }))).toBe(0);
     expect(mountainWavesOf(withFields({ mountainWaves: 3 }))).toBe(1);
     for (const b of BAD) expect(mountainWavesOf(withFields({ mountainWaves: b }))).toBe(1);
+  });
+
+  it('validates and clamps synoptic weather fronts and patchy precipitation', () => {
+    const f = { type: 'cold' as const, offsetM: -15_000, fromDeg: 295, speedKt: 20, strength: 0.85 };
+    expect(isWeatherFront(f)).toBe(true);
+    expect(frontOf(withFields({ front: f }))).toEqual(f);
+    expect(frontOf(withFields({ front: { ...f, offsetM: -500_000, fromDeg: -65, speedKt: 99, strength: 2 } }))).toEqual({
+      type: 'cold',
+      offsetM: -100_000,
+      fromDeg: 295,
+      speedKt: 50,
+      strength: 1,
+    });
+    expect(frontPositionAt(f, 1800)).toBeCloseTo(-15_000 + 20 * KT * 1800, 6);
+    for (const b of BAD) {
+      expect(frontOf(withFields({ front: b }))).toBeUndefined();
+      expect(precipPatchyOf(withFields({ precipPatchy: b }))).toBe(b === true);
+    }
+    const raw: Record<string, unknown> = { precipPatchy: 'yes', front: { type: 'occluded', offsetM: 0, fromDeg: 0, speedKt: 10, strength: 0.5 } };
+    sanitizeExtras(raw);
+    expect(raw).toEqual({});
   });
 });

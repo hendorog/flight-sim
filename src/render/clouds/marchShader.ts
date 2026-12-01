@@ -301,7 +301,7 @@ void main() {
   else { seg0 = vec2(top.x, min(top.y, bot.x)); seg1 = vec2(max(top.x, bot.y), top.y); }
   seg0 = vec2(max(seg0.x, uNearClip), min(seg0.y, tEnd));
   seg1 = vec2(max(seg1.x, uNearClip), min(seg1.y, tEnd));
-  if (uLayer.w <= 0.0) { seg0 = vec2(1.0, 0.0); seg1 = seg0; }   // cirrus only
+  if (uLayer.w <= 0.0 && uFrontA.w < 0.5) { seg0 = vec2(1.0, 0.0); seg1 = seg0; }   // cirrus only
 
   float noise = fract(texelFetch(uBlueNoise, ivec2(gl_FragCoord.xy) & ${BLUE_NOISE_SIZE - 1}, 0).r + uJitter);
   float cosTheta = dot(dir, uLightDir);
@@ -489,7 +489,8 @@ void main() {
       if (emptyRun > 6) fine = false;
       skin++;
       if (dens > 0.0) {
-        float sigmaT = dens * uExtinction;
+        float extLocal = uExtinction * gLocalExtScale;
+        float sigmaT = dens * extLocal;
         // Light march toward the light: six steps doubling in length from 16 m cover ~1 km. The first
         // uLightDetailSteps (up to ~110 m) include the detail erosion, so neighbouring billows and lobes shade
         // each other (the rounded, self-shadowed cauliflower relief and creases of a real cumulus), the rest
@@ -524,17 +525,18 @@ void main() {
           lt += lds;
           lds *= lg;
         }
-        tauL *= uExtinction;
+        tauL *= extLocal;
         // Sky light arrives through the cloud above the sample, ground bounce through the cloud below. The
         // column above reaches this cloud's own top (lower toward its edges), so the bases darken under the
         // thick cores and stay lighter under thin parts (mottled bases), and the lit tops get the full sky.
-        float colAbove = max(uLayer.x + wt.y / uLayer.z - p.y, 0.0);
+        float colAbove = max(uLayer.x + (wt.z + wt.y) / uLayer.z - p.y, 0.0);
         // A stratiform deck: the path to the light runs through the rest of the column above the light march's
         // reach (lt), at the mean density the march found. Without it a 2 km nimbostratus base was lit through
         // ~240 m of cloud on medium and showed bright white-cream instead of grey.
-        if (deckType > 0.0) {
+        float localDeckType = uFrontA.w > 0.5 ? max(deckType, gLocalDeck) : deckType;
+        if (localDeckType > 0.0) {
           float colLight = colAbove / max(uLightDir.y, 0.05);
-          if (colLight > lt && lt > 0.0) tauL = mix(tauL, tauL * colLight / lt, deckType);
+          if (colLight > lt && lt > 0.0) tauL = mix(tauL, tauL * colLight / lt, localDeckType);
         }
         float hr = relHeight(h, wt);
         // Sunlight: single scattering plus two multiple-scattering octaves (Wrenninge 2013 / Hillaire 2016:
@@ -636,21 +638,103 @@ void main() {
   }
   L = L * hz.a + hz.rgb * (1.0 - T);
 
+  // Volumetric 3D sub-cloud rain and snow curtains (patchy showers and synoptic frontal rainbands).
+  // Marched only when uRainB.w > 0.5 (skipped at zero cost in fair weather and uniform legacy presets).
+  if (uRainB.w > 0.5) {
+    float curtainTop = uFrontA.w > 0.5 ? max(uFrontB.z, 2200.0) + 600.0 : uLayer.x + 350.0;
+    vec2 rInt = belowInterval(curtainTop, camY, dir.y, k);
+    rInt = vec2(max(rInt.x, uNearClip), min(rInt.y, min(tEnd, 45000.0)));
+    if (rInt.y > rInt.x + 5.0) {
+      float rg = stepGrowth(max(rInt.x, 20.0), rInt.y, 24.0);
+      float tr = rInt.x;
+      vec3 Lr = vec3(0.0);
+      float Tr = 1.0;
+      float rFrontSum = 0.0, rFrontW = 0.0;
+      float rainPh = mix(hg(cosTheta, 0.55), 1.0 / (4.0 * PI), 0.45);
+      float snowPh = mix(hg(cosTheta, 0.65), hg(cosTheta, -0.2), 0.4);
+      vec3 sideGrey = vec3(dot(uHazeColor, vec3(0.2126, 0.7152, 0.0722)));
+      for (int ri = 0; ri < 24; ri++) {
+        if (tr >= rInt.y || Tr < 0.02) break;
+        float dsr = min(max(35.0, tr * rg), rInt.y - tr);
+        float ts = tr + noise * dsr;
+        vec3 pr = uCamPos + dir * ts;
+        vec2 hrz = pr.xz - uCamPos.xz;
+        pr.y -= dot(hrz, hrz) * uInvTwoR;
+        if (pr.y < -120.0) break;
+        vec3 pc = precipCurtainAt(pr, deck);
+        if (pc.x > 1e-6) {
+          float tauSun = pc.z / max(uLightDir.y, 0.18);
+          float ph = mix(rainPh, snowPh, pc.y);
+          float msR = 0.55 * exp(-0.12 * tauSun) / (4.0 * PI);
+          vec3 sunR = lightBase * (ph * exp(-tauSun) + msR);
+          vec3 sideSky = mix(uHazeColor, sideGrey, 0.65 * (1.0 - pc.y)) * 0.24;
+          vec3 ambR = skyAmb * (0.82 / (1.0 + 0.14 * pc.z)) + sideSky + uGroundRadiance * 0.30;
+          vec3 Sr = (sunR + ambR) * mix(0.56, 0.88, pc.y);
+          float Trs = exp(-pc.x * dsr);
+          float ar = Tr * (1.0 - Trs);
+          Lr += Sr * ar;
+          rFrontSum += ts * ar;
+          rFrontW += ar;
+          Tr *= Trs;
+        }
+        tr += dsr;
+      }
+      if (rFrontW > 1e-5) {
+        Tr = max(0.0, (Tr - 0.02) / 0.98);
+        float rFront = rFrontSum / rFrontW;
+        vec4 hzr = hazeAlong(rayUv, rFront, camY + dir.y * rFront, behind);
+        Lr = Lr * hzr.a + hzr.rgb * (1.0 - Tr);
+        if (T > 0.999) {
+          L = Lr;
+          T = Tr;
+          front = rFront;
+          hz = hzr;
+        } else if (rFront <= front) {
+          L = Lr + Tr * L;
+          float wR = 1.0 - Tr, wC = Tr * (1.0 - T) + 1e-4;
+          front = (rFront * wR + front * wC) / (wR + wC);
+          T *= Tr;
+        } else {
+          L = L + T * Lr;
+          float wC = 1.0 - T, wR = T * (1.0 - Tr) + 1e-4;
+          front = (front * wC + rFront * wR) / (wC + wR);
+          T *= Tr;
+        }
+      }
+    }
+  }
+
   // Mid-level sheet (altostratus, altocumulus) on the curved sheet altitude, behind the low layer. Patches from
   // the coverage field (uniform 0..1) thresholded for the cover. Altostratus: a broad, smooth sheet whose
   // thickness varies over kilometres. Altocumulus: rounded elements (shape-volume cells) inside the patches,
   // shaded on the side away from the sun. Light: the droplet phase function on the thin parts (bright near the
   // sun), the two-stream diffuse transmission of sunlight and sky light on the thick ones (a grey sheet).
-  if (uMid.x > 0.0 && camY < uMid.y && T > 0.01) {
-    vec2 mi = belowInterval(uMid.y, camY, dir.y, k);
+  if (((uMid.x > 0.0 && camY < uMid.y) || (uFrontA.w > 0.5 && camY < 6400.0)) && T > 0.01) {
+    float midCoverLocal = uMid.x;
+    float midAltLocal = uMid.y;
+    bool ac = uMid.z > 0.5;
+    vec2 mi = belowInterval(uFrontA.w > 0.5 ? 4700.0 : midAltLocal, camY, dir.y, k);
+    if (uFrontA.w > 0.5 && mi.y > 0.0 && mi.y < min(stopDist, uMaxDist * 1.5)) {
+      vec2 fm0 = evalFrontMid((uCamPos + dir * mi.y).xz);
+      midAltLocal = fm0.y;
+      mi = camY < midAltLocal ? belowInterval(midAltLocal, camY, dir.y, k) : vec2(1.0, 0.0);
+      if (mi.y > 0.0) {
+        vec2 fm1 = evalFrontMid((uCamPos + dir * mi.y).xz);
+        midCoverLocal = fm1.x;
+        midAltLocal = fm1.y;
+        // Frontal mid-level sheets are primarily sloping altostratus wedges.
+        if (fm1.x > uMid.x) ac = false;
+      } else {
+        midCoverLocal = 0.0;
+      }
+    }
     float tm = mi.y;
-    if (tm > 0.0 && tm < min(stopDist, uMaxDist * 1.5)) {
+    if (midCoverLocal > 0.005 && tm > 0.0 && tm < min(stopDist, uMaxDist * 1.5)) {
       vec3 p = uCamPos + dir * tm;
       float mu = max(dir.y + tm * 2.0 * uInvTwoR, 0.03);
       float footprint = tm * uPixelAngle / sqrt(mu);
       // World frame: the sheet drifts with the wind at its own altitude (uMidOffset, 2-D).
       vec2 q = p.xz + uMidOffset;
-      bool ac = uMid.z > 0.5;
       // Altostratus patches from a blurred mip: broad sheets with soft, ragged edges.
       float wl = max(0.0, log2(footprint / MID_TEXEL)) + (ac ? 0.0 : 1.5);
       vec2 uvm = q * CIRRUS_FREQ + vec2(0.37, 0.61);
@@ -658,12 +742,13 @@ void main() {
       // The threshold runs from above the field's range (cover 0) to below it (cover 1, no gaps). The area with
       // patchy > 0.5 is then about 1.3 * cover - 0.15 of the sky, while the sky model and the lighting pre-step
       // above take cover itself as the area fraction (unconfirmed tuning; not matched).
-      float thr = 1.15 - 1.3 * uMid.x;
+      float thr = 1.15 - 1.3 * midCoverLocal;
       float patchy = smoothstep(thr - 0.15, thr + 0.15, f);
       float tau = 0.0;
       float shade = 1.0;
       if (patchy > 0.0) {
-        float tauMean = midTau();
+        float tauFull = ac ? 2.0 : 6.0;
+        float tauMean = mix(MID_TAU_MIN, uFrontA.w > 0.5 ? tauFull : uMid.w, midCoverLocal);
         if (ac) {
           float el = max(0.0, log2(footprint / AC_TEXEL));
           vec3 qa = vec3(q.x, 0.37 / AC_FREQ, q.y) * AC_FREQ;
@@ -693,10 +778,10 @@ void main() {
         float thin = exp(-0.5 * tau);
         vec3 midLight = uLightColor;
 #ifdef CLOUDS_ATMOSPHERE
-        if (uSunByAltitude > 0.5) midLight = sunAt(uMid.y);
+        if (uSunByAltitude > 0.5) midLight = sunAt(midAltLocal);
 #endif
         vec3 Ls = midLight * (phase0 * alpha * thin + (mu0 / PI) * scat * (1.0 - thin) * fade) * shade + skyAmbTop * alpha * tSky;
-        vec4 hm = hazeAlong(rayUv, tm, uMid.y, behind);
+        vec4 hm = hazeAlong(rayUv, tm, midAltLocal, behind);
         L += T * (Ls * hm.a + alpha * hm.rgb);
         // Front distance for reprojection, as for the cirrus below.
         float wCu = 1.0 - T, wMid = T * alpha + 1e-4;
@@ -710,47 +795,50 @@ void main() {
   // patches come from the weather map, the fibres from the cirrus texture, both in the deck's own frame
   // with the fibres stretched along the upper wind. Single scattering with an ice-crystal phase function
   // (strong forward peak: bright only near the sun) plus sky light; thin enough for blue sky to show through.
-  if (uCirrus.x > 0.0 && camY < uCirrus.y && T > 0.01) {
+  if ((uCirrus.x > 0.0 || uFrontA.w > 0.5) && camY < uCirrus.y && T > 0.01) {
     vec2 ci = belowInterval(uCirrus.y, camY, dir.y, k);
     float tc = ci.y;
     if (tc > 0.0 && tc < min(stopDist, uMaxDist * 1.5)) {
       vec3 p = uCamPos + dir * tc;
-      // Sine of the local elevation where the ray crosses the (curved) sheet: sets the slant path.
-      float mu = max(dir.y + tc * 2.0 * uInvTwoR, 0.03);
-      // The footprint on the sheet stretches by 1 / mu; use the geometric mean of both axes.
-      float footprint = tc * uPixelAngle / sqrt(mu);
-      vec2 q = vec2(dot(p.xz, uCirrusAxis), dot(p.xz, vec2(-uCirrusAxis.y, uCirrusAxis.x))) + uCirrusOffset;
-      float cov = textureLod(uWeatherTex, q * CIRRUS_FREQ, max(0.0, log2(footprint / 60.0))).a;
-      float thr = 1.0 - uCirrus.x;
-      float patchy = smoothstep(thr, thr + 0.05 + 0.5 * uCirrus.x, cov);
-      float lodF = max(0.0, log2(footprint / CIRRUS_FIBRE_TEXEL));
-      float f1 = textureLod(uCirrusTex, q * CIRRUS_FIBRE_FREQ, lodF).r;
-      float f2 = textureLod(uCirrusTex, q * (CIRRUS_FIBRE_FREQ / 3.0) + vec2(0.0, 0.43), max(0.0, lodF - 1.58)).g;
-      // Filaments: a power of the fibre fields. Where the texture is minified the filtered value tends to its
-      // mean, so blend toward the mean of the power there and distant cirrus keeps its optical depth.
-      // Large strands (f2, 30 km tile) carry the structure seen from afar, fine ones (f1) the detail overhead.
-      float lodM = smoothstep(0.0, 4.0, lodF);
-      float big = f2 * f2;
-      float fine = mix(f1 * f1 * sqrt(f1), 0.29, lodM);
-      float strands = big * mix(0.35, 1.0, fine) + 0.25 * fine;
-      float tau = patchy * (0.004 + 0.3 * strands) * mix(0.7, 1.3, uCirrus.x);
-      float alpha = (1.0 - exp(-tau / mu)) * smoothstep(-0.02, 0.04, dir.y);
-      float iceP = 0.5 * hg(cosTheta, 0.85) + 0.5 * hg(cosTheta, 0.3);
-      vec3 cirrusLight = uLightColor;
+      float cirrusCoverLocal = uFrontA.w > 0.5 ? evalFrontCirrus(p.xz) : uCirrus.x;
+      if (cirrusCoverLocal > 0.002) {
+        // Sine of the local elevation where the ray crosses the (curved) sheet: sets the slant path.
+        float mu = max(dir.y + tc * 2.0 * uInvTwoR, 0.03);
+        // The footprint on the sheet stretches by 1 / mu; use the geometric mean of both axes.
+        float footprint = tc * uPixelAngle / sqrt(mu);
+        vec2 q = vec2(dot(p.xz, uCirrusAxis), dot(p.xz, vec2(-uCirrusAxis.y, uCirrusAxis.x))) + uCirrusOffset;
+        float cov = textureLod(uWeatherTex, q * CIRRUS_FREQ, max(0.0, log2(footprint / 60.0))).a;
+        float thr = 1.0 - cirrusCoverLocal;
+        float patchy = smoothstep(thr, thr + 0.05 + 0.5 * cirrusCoverLocal, cov);
+        float lodF = max(0.0, log2(footprint / CIRRUS_FIBRE_TEXEL));
+        float f1 = textureLod(uCirrusTex, q * CIRRUS_FIBRE_FREQ, lodF).r;
+        float f2 = textureLod(uCirrusTex, q * (CIRRUS_FIBRE_FREQ / 3.0) + vec2(0.0, 0.43), max(0.0, lodF - 1.58)).g;
+        // Filaments: a power of the fibre fields. Where the texture is minified the filtered value tends to its
+        // mean, so blend toward the mean of the power there and distant cirrus keeps its optical depth.
+        // Large strands (f2, 30 km tile) carry the structure seen from afar, fine ones (f1) the detail overhead.
+        float lodM = smoothstep(0.0, 4.0, lodF);
+        float big = f2 * f2;
+        float fine = mix(f1 * f1 * sqrt(f1), 0.29, lodM);
+        float strands = big * mix(0.35, 1.0, fine) + 0.25 * fine;
+        float tau = patchy * (0.004 + 0.3 * strands) * mix(0.7, 1.3, cirrusCoverLocal);
+        float alpha = (1.0 - exp(-tau / mu)) * smoothstep(-0.02, 0.04, dir.y);
+        float iceP = 0.5 * hg(cosTheta, 0.85) + 0.5 * hg(cosTheta, 0.3);
+        vec3 cirrusLight = uLightColor;
 #ifdef CLOUDS_ATMOSPHERE
-      if (uSunByAltitude > 0.5) cirrusLight = sunAt(uCirrus.y);
+        if (uSunByAltitude > 0.5) cirrusLight = sunAt(uCirrus.y);
 #endif
-      vec3 lc = cirrusLight * iceP + skyAmbTop;
-      vec4 hc = hazeAlong(rayUv, tc, uCirrus.y, behind);
-      vec3 Lc = alpha * (lc * hc.a + hc.rgb);
-      L += T * Lc;
-      // Front distance for reprojection: opacity-weighted mean of the cumulus front and the cirrus sheet, the
-      // sheet where neither has any opacity (clear sky in front of the deck). (A plain max(weights, 1e-4)
-      // denominator collapsed the front to ~0 m there: the temporal pass then reprojected the camera position
-      // itself, and the history beside every cloud outline against the sky was thrown away.)
-      float wCu = 1.0 - T, wCi = T * alpha + 1e-4;
-      front = (front * wCu + tc * wCi) / (wCu + wCi);
-      T *= 1.0 - alpha;
+        vec3 lc = cirrusLight * iceP + skyAmbTop;
+        vec4 hc = hazeAlong(rayUv, tc, uCirrus.y, behind);
+        vec3 Lc = alpha * (lc * hc.a + hc.rgb);
+        L += T * Lc;
+        // Front distance for reprojection: opacity-weighted mean of the cumulus front and the cirrus sheet, the
+        // sheet where neither has any opacity (clear sky in front of the deck). (A plain max(weights, 1e-4)
+        // denominator collapsed the front to ~0 m there: the temporal pass then reprojected the camera position
+        // itself, and the history beside every cloud outline against the sky was thrown away.)
+        float wCu = 1.0 - T, wCi = T * alpha + 1e-4;
+        front = (front * wCu + tc * wCi) / (wCu + wCi);
+        T *= 1.0 - alpha;
+      }
     }
   }
 

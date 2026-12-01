@@ -37,10 +37,12 @@ import * as THREE from 'three';
 import { windAloftAt, type WindNE } from '../../physics/weather/windsAloft';
 import type { SimContext } from '../../core/context';
 import type { CloudType, MidCloudType, WeatherSettings } from '../../core/types';
-import { CLOUD_TYPE_PROFILES, cloudTypeOf, midLayerOf, type MidLayer } from '../../core/weatherFields';
+import { CLOUD_TYPE_PROFILES, cloudTypeOf, frontOf, midLayerOf, type MidLayer } from '../../core/weatherFields';
 import { MAX_STORMS, type NorthEast } from '../../core/weatherFields';
 import { downdraftCentreAt } from '../../physics/weather/convection';
+import { RAIN_FIELD_GLSL, writeRainUniforms } from '../../physics/weather/rainField';
 import { StormField, stormShare } from '../../physics/weather/stormField';
+import { frontLayerBounds, WEATHER_FRONT_GLSL, writeFrontUniforms } from '../../physics/weather/weatherFront';
 import { cameraStormsAt } from '../weather/stormSelection';
 import { cellGeometry, makeCellGeometry } from '../weather/cellGeometry';
 import { STORM_ANVIL_DEPTH_M, STORM_ANVIL_SIGMA, STORM_CORE_SIGMA, STORM_SHADOW_GLSL } from '../weather/stormGlsl';
@@ -179,10 +181,15 @@ export function layerTypeBias(type: CloudType, activity: number): number {
  * tower extension (layerTowerExt), m MSL. The mid-level sheet is drawn and lights the scene only above this
  * altitude; the sky model (render/sky/SkySystem.ts) applies the same test.
  */
+const _frontBounds = { baseM: 1500, topM: 2600 };
+
 export function extendedLayerTopM(w: WeatherSettings): number {
   const base = Math.min(w.cloudBaseM, w.cloudTopM - 100);
   const nominalTop = Math.max(w.cloudTopM, base + 100);
-  return base + (nominalTop - base) * layerTowerExt(cloudTypeOf(w), layerActivity(w));
+  const towerExt = layerTowerExt(cloudTypeOf(w), layerActivity(w));
+  const front = frontOf(w);
+  if (front) return frontLayerBounds(front, w, towerExt, _frontBounds).topM;
+  return base + (nominalTop - base) * towerExt;
 }
 
 export const CLOUD_MODEL_GLSL = /* glsl */ `
@@ -210,6 +217,8 @@ uniform vec4 uStormAnvil[${MAX_STORMS}];  // anvil centre x, z, anvil radius, an
 uniform vec4 uStormGust[${MAX_STORMS}];   // downdraft centre x, z, rain share, the anvil's underside at its centre (m MSL)
 uniform float uStormBase;                 // the cells' base, m MSL
 uniform int uStormClearCount;
+${WEATHER_FRONT_GLSL}
+${RAIN_FIELD_GLSL}
 
 const float WEATHER_FREQ = ${(1 / WEATHER_PERIOD).toExponential(6)};
 const float SHAPE_FREQ = ${(1 / SHAPE_PERIOD).toExponential(6)};
@@ -307,39 +316,98 @@ float cellStrength(float field, float threshold) {
   return clamp(1.0 - sqrt(max(1.0 - field, 0.0) / max(1.0 - threshold, 1e-3)), 0.0, 1.0);
 }
 
+// Local frontal / shower-cloud overrides populated by cloudWeather (exact defaults when no front/patchy rain is active).
+float gBaseLift = 0.0;
+float gLocalDeck = 0.0;
+float gLocalBaseSolid = 0.0;
+float gLocalShapeScale = 1.0;
+float gLocalErosionScale = 1.0;
+float gLocalRagged = 0.0;
+float gLocalExtScale = 1.0;
+
+vec2 coverageFor(float c) {
+  c = clamp(c, 0.0, 1.0);
+  float x = c < 0.5 ? pow(c * 2.0, 0.72) : 1.0 + pow((c - 0.5) * 2.0, 0.45);
+  return vec2(max(1.0 - x, 0.0), clamp((x - 1.0) * 0.7, 0.0, 0.7));
+}
+
 vec3 cloudWeather(vec2 xz, float lod) {
   vec2 uv0 = (xz + uWeatherOffset.xy) * WEATHER_FREQ, uv1 = (xz + uWeatherOffset.zw) * WEATHER_FREQ;
   vec4 w0 = textureLod(uWeatherTex, uv0, lod);
   vec4 w1 = textureLod(uWeatherTex, uv1, lod);
+  float baseDeck = deckness();
+  float localCover = uLayer.w;
+  vec2 covCtl = uCoverage;
+  float hn = uTopFrac;
+  float towerCeil = 1.0;
+  float deck = baseDeck;
+  float typeBias = uCloudShape.w;
+  float deckTopScale = uCloudShape.x;
+  gBaseLift = 0.0;
+  gLocalDeck = baseDeck;
+  gLocalBaseSolid = baseDeck;
+  gLocalShapeScale = mix(1.0, 0.3, baseDeck) * uCloudType.w;
+  gLocalErosionScale = 1.0;
+  gLocalRagged = uCloudShape.y;
+  gLocalExtScale = 1.0;
+
+  if (uFrontA.w > 0.5) {
+    FrontCloud fc = evalFrontCloud(xz, baseDeck);
+    localCover = fc.cover;
+    covCtl = coverageFor(fc.cover);
+    gBaseLift = clamp((fc.baseM - uLayer.x) * uLayer.z, 0.0, 0.92);
+    hn = clamp((fc.topM - fc.baseM) * uLayer.z, 0.04, max(0.05, 1.0 - gBaseLift));
+    towerCeil = clamp(hn * mix(1.22, 1.05, fc.deck), hn, max(hn, 1.0 - gBaseLift));
+    deck = fc.deck;
+    gLocalDeck = fc.deck;
+    // Frontal squall/nimbostratus bands merge into cohesive 2-5 km congestus domes over a solid dark base.
+    gLocalBaseSolid = max(fc.deck, 0.92 * fc.wall);
+    gLocalShapeScale = mix(mix(1.0, 0.3, fc.deck) * uCloudType.w, 0.18, max(fc.wall, fc.deck));
+    gLocalErosionScale = mix(1.0, 0.38, fc.wall);
+    covCtl.y = max(covCtl.y, 0.78 * fc.wall);
+    gLocalRagged = max(uCloudShape.y, fc.ragged);
+    gLocalExtScale = fc.extScale;
+    typeBias = uCloudShape.w + fc.typeBias;
+    deckTopScale = mix(uCloudShape.x, 1.65, fc.deck);
+  }
+
+  vec2 pBoost = precipCloudBoost(xz, localCover);
+  if (pBoost.y > 0.0) {
+    gLocalExtScale = max(gLocalExtScale, 1.0 + 0.55 * pBoost.y);
+    gLocalRagged = max(gLocalRagged, 0.45 * pBoost.y);
+    gLocalBaseSolid = max(gLocalBaseSolid, 0.7 * pBoost.y);
+    gLocalShapeScale = min(gLocalShapeScale, mix(1.0, 0.38, pBoost.y));
+    gLocalErosionScale = min(gLocalErosionScale, mix(1.0, 0.65, pBoost.y));
+    typeBias += 0.45 * pBoost.y;
+  }
+
   // Uniformly distributed at every stage of the cross-fade (coverage.ts); the threshold is calibrated so the
   // area under cloud matches the requested cover.
-  float threshold = uCoverage.x;
-  float cellS = cellStrength(blendFields(w0.r, w1.g, uEvolve), threshold);
+  float threshold = covCtl.x;
+  float cellS = max(cellStrength(blendFields(w0.r, w1.g, uEvolve), threshold), pBoost.x);
   vec3 storm = vec3(1.0, 0.0, 1.0);
   if (uStormClearCount > 0) storm = stormCoverage(xz);
   // The gust front's top: GUST_TOP of the nominal layer depth.
-  float gustTop = uTopFrac * ${GUST_TOP.toFixed(2)};
+  float gustTop = hn * ${GUST_TOP.toFixed(2)};
   // Outside every cell (most of the sky at scattered cover) there is no cloud: skip the height lookups.
-  if (cellS <= 0.0 && uCoverage.y <= 0.0) return storm.y > 0.0 ? vec3(storm.y, gustTop, 0.0) : vec3(0.0);
+  if (cellS <= 0.0 && covCtl.y <= 0.0) return storm.y > 0.0 ? vec3(storm.y, gustTop, 0.0) : vec3(0.0);
   // The height comes from the field blurred over ~500 m (mip 3): it measures the size of the cell rather
   // than the height of a narrow peak, so small puffs stay low and only broad cells tower (no spires).
   float lodB = max(lod, 3.5);
-  float bigS = cellStrength(blendFields(textureLod(uWeatherTex, uv0, lodB).r, textureLod(uWeatherTex, uv1, lodB).g, uEvolve), threshold);
-  float s = mix(cellS, 1.0, uCoverage.y);
-  float sh = mix(min(bigS * 1.6, 1.0), 1.0, uCoverage.y);
-  float deck = deckness();
-  float type = clamp(w0.b * 1.3 - 0.15 + uCloudShape.w - 0.9 * deck, 0.0, 1.0);
-  float hn = uTopFrac;
+  float bigS = max(cellStrength(blendFields(textureLod(uWeatherTex, uv0, lodB).r, textureLod(uWeatherTex, uv1, lodB).g, uEvolve), threshold), pBoost.x);
+  float s = mix(cellS, 1.0, covCtl.y);
+  float sh = mix(min(bigS * 1.6, 1.0), 1.0, covCtl.y);
+  float type = clamp(w0.b * 1.3 - 0.15 + typeBias - 0.9 * deck, 0.0, 1.0);
   // Cumulus: body up to 45-100 % of the nominal layer depth by type, a broad tower above it in the core.
   float bodyTop = hn * mix(0.45, 1.0, type);
-  float towerTop = mix(bodyTop, 1.0, smoothstep(0.55, 1.0, type));
+  float towerTop = mix(bodyTop, towerCeil, smoothstep(0.55, 1.0, type));
   float cap = bodyTop * sqrt(smoothstep(0.0, 0.5, sh)) + (towerTop - bodyTop) * smoothstep(0.3, 0.9, sh);
   // Steep, billowed sides up to that cap from the sharp outline: the tops are broad and flattish domes that
   // the shape noise heaps into turrets, never cones.
   float cu = min(cap, hn * (0.05 + 3.0 * s));
   // Stratocumulus deck: 30-55 % of the nominal depth, lumpy with the cell strength (stratus and nimbostratus
-  // fill more of it: uCloudShape.x).
-  float sc = hn * (0.3 + 0.25 * sh) * smoothstep(0.0, 0.2, s) * uCloudShape.x;
+  // fill more of it: deckTopScale).
+  float sc = min(towerCeil, hn * (0.3 + 0.25 * sh) * smoothstep(0.0, 0.2, s) * deckTopScale);
   float top = mix(cu, sc, deck);
   // The lateral mask ramps in from the outline: quickly for small clouds (compact puffs, not the spiky
   // noise peaks a weak coverage would leave), over a wider margin for big ones, whose flanks the shape
@@ -368,7 +436,7 @@ vec3 cloudWeather(vec3 p, float lod) {
   vec3 warp = textureLod(uWarpTex, (p + uShapeOffset) * (DETAIL_FREQ * 0.25), 0.0).rgb * 2.0 - 1.0;
   float h = clamp((p.y - uLayer.x) * uLayer.z, 0.0, 1.0);
   vec3 wt = cloudWeather(p.xz + warp.xy * (350.0 * mix(0.3, 1.0, smoothstep(0.0, 0.25, h))), lod);
-  wt.z = mix(0.003, 0.022, deckness()) * mix(1.0, 3.0, uCloudShape.y) * clamp(warp.z + 0.5, 0.0, 1.5);
+  wt.z = gBaseLift + mix(0.003, 0.022, gLocalDeck) * mix(1.0, 3.0, gLocalRagged) * clamp(warp.z + 0.5, 0.0, 1.5);
   return wt;
 }
 
@@ -395,7 +463,7 @@ float heightProfile(float h, vec3 wt) {
 // underside like altocumulus. The cloud type scales the frequency further (uCloudType.w: stratus cells tens of
 // km across, a near-uniform sheet).
 float shapeMargin(vec3 p, float cov, float lod) {
-  float f = SHAPE_FREQ * mix(1.0, 0.3, deckness()) * uCloudType.w;
+  float f = SHAPE_FREQ * gLocalShapeScale;
   return mix(0.1, 1.0, textureLod(uShapeTex, (p + uShapeOffset) * f, lod).r) - (1.0 - cov);
 }
 
@@ -458,7 +526,7 @@ float marginDensity(float m, float m0, float band) {
 // such a peak and high next to the cloud body: pull the margin down where it is low.
 float isolation(vec3 p, float cov, float lod) {
   if (cov > 0.75) return 0.0;
-  float mb = mix(0.1, 1.0, textureLod(uShapeTex, (p + uShapeOffset) * (SHAPE_FREQ * mix(1.0, 0.3, deckness()) * uCloudType.w), lod + 3.0).r) - (1.0 - cov);
+  float mb = mix(0.1, 1.0, textureLod(uShapeTex, (p + uShapeOffset) * (SHAPE_FREQ * gLocalShapeScale), lod + 3.0).r) - (1.0 - cov);
   return 0.5 * (1.0 - smoothstep(-0.12, 0.06, mb));
 }
 
@@ -477,12 +545,11 @@ float relHeight(float h, vec3 wt) { return clamp(h / max(wt.y, 0.02), 0.0, 1.0);
 // Erosion depth: deeper high up (turbulent, billowing tops) and where the coverage thins (dissipating
 // margins, small clouds: ragged and wispy). Scaled by the cloud type (uCloudShape.z: a smooth stratus sheet).
 float erosionDepth(float hr, float cov) {
-  return DETAIL_EROSION * mix(0.85, 1.0, smoothstep(0.1, 0.7, hr)) * mix(1.7, 1.0, smoothstep(0.15, 0.75, cov)) * uCloudShape.z;
+  return DETAIL_EROSION * mix(0.85, 1.0, smoothstep(0.1, 0.7, hr)) * mix(1.7, 1.0, smoothstep(0.15, 0.75, cov)) * uCloudShape.z * gLocalErosionScale;
 }
 
-// A deck keeps its erosion (the cells) on its top: the lower part stays solid, with a flat base, and its
-// underside shows soft undulations instead of holes and blotches.
-float deckErosion(float hr) { return mix(1.0, mix(0.25, 1.0, smoothstep(0.35, 0.9, hr)), deckness()); }
+// A deck or frontal squall wall keeps its erosion on its upper towers: the lower part stays solid, with a flat dark base.
+float deckErosion(float hr) { return mix(1.0, mix(0.22, 1.0, smoothstep(0.35, 0.88, hr)), gLocalBaseSolid); }
 
 // Coarse density (the mean detail erosion) for light and shadow rays.
 float cloudShape(vec3 p, float h, vec3 wt, float lod) {
@@ -490,7 +557,7 @@ float cloudShape(vec3 p, float h, vec3 wt, float lod) {
   if (cov < 0.01) return 0.0;
   h -= wt.z;
   float hr = relHeight(h, wt);
-  float m0 = shapeMargin(p, cov, lod) - baseRounding(h) * (1.0 - 0.85 * deckness()) - isolation(p, cov, lod);
+  float m0 = shapeMargin(p, cov, lod) - baseRounding(h) * (1.0 - 0.85 * gLocalBaseSolid) - isolation(p, cov, lod);
   float m = m0 - erosionDepth(hr, cov) * 0.5 * deckErosion(hr);
   if (m <= 0.0) return 0.0;
   return marginDensity(m, m0, edgeBand(hr)) * coverageDensity(cov) * waterProfile(hr);
@@ -511,7 +578,7 @@ float cloudDensity(vec3 p, float h, vec3 wt, float lod, float dlod, float detail
   float cov = wt.x * heightProfile(h, wt);
   if (cov < 0.01) return 0.0;
   h -= wt.z;
-  float deck = deckness();
+  float deck = gLocalBaseSolid;
   float margin = shapeMargin(p, cov, lod) - baseRounding(h) * (1.0 - 0.85 * deck) - isolation(p, cov, lod);
   if (margin <= -FRINGE) return 0.0;
   float hr = relHeight(h, wt);
@@ -531,8 +598,13 @@ float cloudDensity(vec3 p, float h, vec3 wt, float lod, float dlod, float detail
     vec3 q = p + uDetailOffset;
     if (warpWeight > 0.0) q += (textureLod(uWarpTex, q * (DETAIL_FREQ * 0.5), dlod).rgb * 2.0 - 1.0) * (mix(45.0, 90.0, wispy) * warpWeight);
     // Two scales of Worley fBm: 160 / 80 / 40 m lobes and, for clouds seen at a footprint of a few tens of
-    // metres or less, 40 / 20 / 10 m turrets and wisps on them.
+    // metres or less, 40 / 20 / 10 m turrets and wisps on them. Deep frontal/shower towers blend in a 2.4 km
+    // mesoscale Worley turret octave (DETAIL_FREQ * 0.2 divides WEATHER_PERIOD cleanly) so billows scale with the wall.
     float dn = textureLod(uDetailTex, q * DETAIL_FREQ, dlod).r;
+    if (gLocalErosionScale < 0.95) {
+      float macroTurret = textureLod(uDetailTex, vec3(q.x, p.y, q.z) * (DETAIL_FREQ * 0.2), max(dlod - 1.5, 0.0)).r;
+      dn = mix(dn, 0.65 * macroTurret + 0.35 * dn, clamp((1.0 - gLocalErosionScale) * 1.5, 0.0, 1.0));
+    }
     // The finer octaves move with the detail (fixed offsets decorrelate them from it): drifting faster on their
     // own, their small structures swept past a nearby viewer at metres per second, a churn the temporal filter
     // could not follow (grain inside cloud).
@@ -645,6 +717,13 @@ export interface CloudModelUniforms {
   uStormBase: THREE.IUniform<number>;
   /** Number of storm-cell entries in use (0: no storm term). */
   uStormClearCount: THREE.IUniform<number>;
+  /** Synoptic weather front uniforms (weatherFront.ts writeFrontUniforms; uFrontA.w = 0 when absent). */
+  uFrontA: THREE.IUniform<THREE.Vector4>;
+  uFrontB: THREE.IUniform<THREE.Vector4>;
+  uFrontC: THREE.IUniform<THREE.Vector4>;
+  /** Cloud-coupled patchy rain & 3D curtain uniforms (rainField.ts writeRainUniforms). */
+  uRainA: THREE.IUniform<THREE.Vector4>;
+  uRainB: THREE.IUniform<THREE.Vector4>;
 }
 
 /** Owns the uniforms of the cloud field and advances wind drift and evolution each frame. */
@@ -697,6 +776,11 @@ export class CloudModel {
       uStormGust: { value: Array.from({ length: MAX_STORMS }, () => new THREE.Vector4()) },
       uStormBase: { value: 0 },
       uStormClearCount: { value: 0 },
+      uFrontA: { value: new THREE.Vector4(0, 1, 0, 0) },
+      uFrontB: { value: new THREE.Vector4(0, 0, 1500, 2600) },
+      uFrontC: { value: new THREE.Vector4(0.1, 0, 4500, 0) },
+      uRainA: { value: new THREE.Vector4() },
+      uRainB: { value: new THREE.Vector4() },
     };
   }
 
@@ -710,27 +794,36 @@ export class CloudModel {
 
   update(ctx: SimContext, dt: number): void {
     const w = ctx.weather;
-    const base = Math.min(w.cloudBaseM, w.cloudTopM - 100);
-    const nominalTop = Math.max(w.cloudTopM, base + 100);
+    const rawBase = Math.min(w.cloudBaseM, w.cloudTopM - 100);
+    const nominalTop = Math.max(w.cloudTopM, rawBase + 100);
     // The 'auto' profile's towerExt is TOWER_EXTENSION and its scales are 1: the uniforms of the cover-driven look.
     const type = cloudTypeOf(w);
     const profile = CLOUD_TYPE_PROFILES[type];
     const shape = CLOUD_TYPE_SHAPE[type];
     const activity = layerActivity(w);
     const towerExt = layerTowerExt(type, activity);
-    const top = base + (nominalTop - base) * towerExt;
+    const front = frontOf(w);
+    let base = rawBase;
+    let top = rawBase + (nominalTop - rawBase) * towerExt;
+    if (front) {
+      frontLayerBounds(front, w, towerExt, _frontBounds);
+      base = _frontBounds.baseM;
+      top = _frontBounds.topM;
+    }
     const cover = THREE.MathUtils.clamp(w.cloudCover, 0, 1);
     this.uniforms.uLayer.value.set(base, top, 1 / (top - base), cover);
     coverageParams(cover, this.uniforms.uCoverage.value);
-    this.uniforms.uTopFrac.value = 1 / towerExt;
+    this.uniforms.uTopFrac.value = front ? (nominalTop - rawBase) / (top - base) : 1 / towerExt;
     this.uniforms.uExtinction.value = EXTINCTION * profile.extinctionScale;
     this.uniforms.uCloudType.value.set(profile.deckOverride, profile.deckWeight, profile.extinctionScale, profile.shapeFreqScale);
     this.uniforms.uCloudShape.value.set(shape.deckTopScale, shape.baseRagged, shape.erosionScale, layerTypeBias(type, activity));
     this.updateStormClearing(ctx);
+    const frontActive = writeFrontUniforms(w, ctx.simTime, this.uniforms.uFrontA.value, this.uniforms.uFrontB.value, this.uniforms.uFrontC.value);
+    writeRainUniforms(w, ctx.simTime, frontActive, this.uniforms.uRainA.value, this.uniforms.uRainB.value);
     const mid = midLayerOf(w, this.mid);
     // A sheet at or below the extended top is not drawn (cover 0 in uMid), so the march and the shadow map agree.
-    this.midAboveLayer = mid.cover > 0 && mid.altM > top;
-    this.uniforms.uMid.value.set(this.midAboveLayer ? mid.cover : 0, mid.altM, mid.type === 'altocumulus' ? 1 : 0, MID_TAU_MAX[mid.type]);
+    this.midAboveLayer = (mid.cover > 0 && mid.altM > top) || frontActive;
+    this.uniforms.uMid.value.set(mid.cover > 0 && mid.altM > top ? mid.cover : 0, mid.altM, mid.type === 'altocumulus' ? 1 : 0, MID_TAU_MAX[mid.type]);
 
     // Each layer drifts with the free-atmosphere wind at its height (physics/weather/windsAloft.ts: derived from the
     // conditions or the manual levels): the low layer at its mid-height, the mid sheet at its altitude, the cirrus

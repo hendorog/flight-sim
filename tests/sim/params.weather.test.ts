@@ -65,13 +65,26 @@ describe('URL weather parameters for the optional fields', () => {
     expect(wx('?mid=toString,0.5')).toEqual({});
   });
 
-  it('precip= reads the type and the rate (clamped 0..50 mm/h)', () => {
+  it('precip= reads the type, the rate (clamped 0..50 mm/h), and optional patchy|uniform', () => {
     expect(wx('?precip=rain,4')).toEqual({ precipType: 'rain', precipRateMmH: 4 });
+    expect(wx('?precip=rain,6,patchy')).toEqual({ precipType: 'rain', precipRateMmH: 6, precipPatchy: true });
+    expect(wx('?precip=rain,6,uniform')).toEqual({ precipType: 'rain', precipRateMmH: 6, precipPatchy: false });
     expect(wx('?precip=snow,80')).toEqual({ precipType: 'snow', precipRateMmH: 50 });
     expect(wx('?precip=drizzle,-1')).toEqual({ precipType: 'drizzle', precipRateMmH: 0 });
     expect(wx('?precip=none')).toEqual({ precipType: 'none', precipRateMmH: 0 });
     expect(wx('?precip=hail,4')).toEqual({});
     expect(wx('?precip=rain')).toEqual({});
+  });
+
+  it('front= builds a clamped cold or warm front with defaults, and front=none clears a preset front', () => {
+    expect(wx('?front=cold')).toEqual({
+      front: { type: 'cold', offsetM: -12_000, fromDeg: 295, speedKt: 20, strength: 0.85 },
+    });
+    expect(wx('?front=warm,-20,240,18,0.7')).toEqual({
+      front: { type: 'warm', offsetM: -20_000, fromDeg: 240, speedKt: 18, strength: 0.7 },
+    });
+    expect(wx('?wx=coldfront&front=none').front).toBeUndefined();
+    expect(wx('?front=stationary')).toEqual({});
   });
 
   it('fog= reads the depth (0..300 m) and an optional visibility inside it (50..1000 m)', () => {

@@ -46,7 +46,8 @@ import { stormOverheadTau } from './stormShade';
 import { HAIL_FALL_K, HAIL_SKY_GAIN, HAIL_SUN_GAIN } from './PrecipOverlay';
 import { HAIL_RESTITUTION, HAIL_RESTITUTION_SPREAD, HailGround } from './hailGround';
 import { surfaceAirC, type SurfaceCover } from './groundCover';
-import { precipOf, type Precip } from '../../core/weatherFields';
+import { frontOf, precipOf, precipPatchyOf, type Precip } from '../../core/weatherFields';
+import { emptyFrontSample, sampleFrontAt } from '../../physics/weather/weatherFront';
 import { AIRPORT } from '../../core/world';
 import { FILLET_RADIUS, PAVED_RECTS, RUNWAY_HALF_LENGTH, RUNWAY_HALF_WIDTH, type LocalRect } from '../../world/airport/layout';
 import { era, isPresent } from '../../world/era/eraState';
@@ -565,21 +566,22 @@ export class HailGroundOverlay implements SceneEffect {
     if (Number.isFinite(this.lastSimTime) && t < this.lastSimTime) this.ground.reset();
     this.lastSimTime = t;
     const p = this.sample(ctx);
-    // Snow: the stratiform snow (the storm rain counts as rain whatever the temperature); rain: the rest.
-    const strat = precipOf(ctx.weather, this.strat);
-    const snow = strat.type === 'snow' ? strat.rateMmH : 0;
+    // Snow: the non-storm snow at the camera (the storm rain counts as rain whatever the temperature); rain: the rest.
+    const snow = p.type === 'snow' ? Math.max(0, p.rateMmH - p.stormRainMmH) : 0;
     const rain = Math.max(0, p.rateMmH - snow);
     const c = ctx.camera?.position;
     const elev = c && ctx.env ? ctx.env.groundElevation(-c.z, c.x) : groundY(ctx);
-    const air = surfaceAirC(Number.isFinite(elev) ? elev : groundY(ctx), ctx.weather.isaDeviation);
+    const front = frontOf(ctx.weather);
+    const frontTempDelta = front ? sampleFrontAt(front, ctx.weather, t, c ? -c.z : 0, c ? c.x : 0, _hailFrontSample).tempDeltaK : 0;
+    const air = surfaceAirC(Number.isFinite(elev) ? elev : groundY(ctx), ctx.weather.isaDeviation + frontTempDelta);
     this.ground.update(p.hailMmH, p.hailMaxMm, snow, rain, air, dt);
   }
 
   private sample(ctx: SimContext): LocalPrecip {
     const c = ctx.camera?.position;
     const cells = cameraStormsAt(ctx);
-    if (cells.length === 0) return stratiformPrecip(ctx.weather, this.local);
-    const cape = cameraStormsOf(ctx).field.convective(ctx.weather).capeJkg;
+    if (cells.length === 0 && !precipPatchyOf(ctx.weather) && !frontOf(ctx.weather)) return stratiformPrecip(ctx.weather, this.local);
+    const cape = cells.length > 0 ? cameraStormsOf(ctx).field.convective(ctx.weather).capeJkg : 0;
     return localPrecipAt(ctx.weather, cells, ctx.simTime, cape, c ? -c.z : 0, c ? c.x : 0, c ? c.y : 0, this.local);
   }
 
@@ -615,6 +617,8 @@ function groundY(ctx: SimContext): number {
   const s = ctx.state;
   return s ? s.altitudeMSL - s.altitudeAGL : 0;
 }
+
+const _hailFrontSample = emptyFrontSample();
 
 /** The hail-on-the-ground overlay. Always created; skipped while no hail falls or lies near the camera. */
 export function createHailGroundOverlay(c: WeatherEffectContext): SceneEffect | null {

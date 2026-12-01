@@ -27,9 +27,10 @@
 
 import { clamp, smoothstep } from '../../core/math';
 import type { PrecipType, StormCell, WeatherSettings } from '../../core/types';
-import { MAX_STORMS, precipExtinctionPerM, precipOf, precipRateForExtinction, type Precip } from '../../core/weatherFields';
+import { frontOf, MAX_STORMS, precipExtinctionPerM, precipOf, precipPatchyOf, precipRateForExtinction, type Precip } from '../../core/weatherFields';
 import { cellGeometry, makeCellGeometry, type CellGeometry } from './cellGeometry';
 import { HAIL_DENSITY_KGM3, hailFallSpeed, hailMeanMm } from './hail';
+import { spatialPrecipAt, type SpatialPrecipSample } from './rainField';
 
 /** Extinction of the full-density rain shaft, 1/m. Unconfirmed: a tuning value. */
 export const STORM_SHAFT_SIGMA = 0.004;
@@ -202,6 +203,7 @@ export const emptyLocalPrecip = (): LocalPrecip => ({ type: 'none', rateMmH: 0, 
 const _geo: CellGeometry[] = Array.from({ length: MAX_STORMS }, makeCellGeometry);
 const _storm = emptyStormPrecip();
 const _precip: Precip = { type: 'none', rateMmH: 0 };
+const _spatial: SpatialPrecipSample = { type: 'none', rateMmH: 0, extinctionPerM: 0, cloudEnvelope: 0 };
 
 /** The stratiform precipitation alone, written into `out` (what the consumers read before the storm cells). */
 export function stratiformPrecip(w: WeatherSettings, out: LocalPrecip): LocalPrecip {
@@ -216,12 +218,23 @@ export function stratiformPrecip(w: WeatherSettings, out: LocalPrecip): LocalPre
 }
 
 /**
- * The precipitation at NED (north, east), altM MSL, simulation time t, from the weather's stratiform fields and the
- * storm cells `cells` in effect there (StormField.select; at most MAX_STORMS read), written into `out`. `capeJkg`:
- * the CAPE of the weather (the hail size, cellGeometry). Without cells it is stratiformPrecip(w).
+ * The precipitation at NED (north, east), altM MSL, simulation time t, from the weather's stratiform / patchy /
+ * frontal fields and the storm cells `cells` in effect there (StormField.select; at most MAX_STORMS read), written
+ * into `out`. `capeJkg`: the CAPE of the weather (the hail size, cellGeometry). Without cells, patchy rain or a front,
+ * it is stratiformPrecip(w).
  */
 export function localPrecipAt(w: WeatherSettings, cells: readonly StormCell[], t: number, capeJkg: number, north: number, east: number, altM: number, out: LocalPrecip): LocalPrecip {
-  stratiformPrecip(w, out);
+  if (typeof w.cloudCover === 'number' && (precipPatchyOf(w) || frontOf(w) !== undefined)) {
+    const sp = spatialPrecipAt(w, t, north, east, altM, _spatial);
+    out.type = sp.type;
+    out.rateMmH = sp.rateMmH;
+    out.stormRainMmH = 0;
+    out.hailMmH = 0;
+    out.hailMaxMm = 0;
+    out.extinctionPerM = sp.extinctionPerM;
+  } else {
+    stratiformPrecip(w, out);
+  }
   const n = Math.min(cells.length, MAX_STORMS);
   if (n === 0) return out;
   for (let i = 0; i < n; i++) cellGeometry(cells[i], w, t, _geo[i], capeJkg);

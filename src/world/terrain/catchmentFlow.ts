@@ -25,6 +25,9 @@ import { ISA_SEA_LEVEL } from '../../physics/atmosphere';
 import { cellGeometry, makeCellGeometry, type CellGeometry } from '../../physics/weather/cellGeometry';
 import { proceduralStorms, StormField, type ActiveStorm } from '../../physics/weather/stormField';
 import { emptyLocalPrecip, emptyStormPrecip, LOCAL_RATE_MAX_MMH, stormPrecipAt, stratiformPrecip } from '../../physics/weather/stormPrecip';
+import { frontOf, precipPatchyOf } from '../../core/weatherFields';
+import { spatialPrecipAt, type SpatialPrecipSample } from '../../physics/weather/rainField';
+import { emptyFrontSample, sampleFrontAt, type FrontSample } from '../../physics/weather/weatherFront';
 import { isPresent } from '../era/eraState';
 import { worldSeed } from '../worldSeed';
 import type { HydroDamSite } from '../airport/hydroDamPlan';
@@ -585,10 +588,19 @@ export class CatchmentHydrology {
     this.activeStormCount = count;
   }
 
-  /** Fast per-node liquid rain rate (mm/h) using pre-evaluated stratiform + bounding-culled `worldStormGeos`. */
-  private liquidRainAt(weather: WeatherSettings, north: number, east: number, elev: number): number {
+  /** Fast per-node liquid rain rate (mm/h) using pre-evaluated stratiform / patchy / frontal rain + bounding-culled `worldStormGeos`. */
+  private readonly spatialScratch: SpatialPrecipSample = { type: 'none', rateMmH: 0, extinctionPerM: 0, cloudEnvelope: 0 };
+  private readonly frontScratch: FrontSample = emptyFrontSample();
+  private liquidRainAt(weather: WeatherSettings, simTime: number, north: number, east: number, elev: number): number {
+    const front = frontOf(weather);
+    const spatialOn = typeof weather.cloudCover === 'number' && (precipPatchyOf(weather) || front !== undefined);
     let type = this.precipScratch.type;
     let rateMmH = this.precipScratch.rateMmH;
+    if (spatialOn) {
+      const sp = spatialPrecipAt(weather, simTime, north, east, elev + 10, this.spatialScratch);
+      type = sp.type;
+      rateMmH = sp.rateMmH;
+    }
     let hailMmH = 0;
 
     if (this.activeStormCount > 0) {
@@ -613,7 +625,8 @@ export class CatchmentHydrology {
     }
 
     if (rateMmH <= 0 && hailMmH <= 0) return 0;
-    const tempK = ISA_SEA_LEVEL.temperature + weather.isaDeviation - 0.0065 * Math.min(elev, 11_000);
+    const frontTemp = front ? sampleFrontAt(front, weather, simTime, north, east, this.frontScratch).tempDeltaK : 0;
+    const tempK = ISA_SEA_LEVEL.temperature + weather.isaDeviation + frontTemp - 0.0065 * Math.min(elev, 11_000);
     // Below `-1.5°C` (`271.65 K`) dry snow locks into the snowpack with zero immediate flash runoff; near `0°C` wet
     // sleet contributes partial meltwater, and warm rain on mountain catchments gets upslope orographic enhancement!
     const meltShare = clamp((tempK - 271.65) / 2.8, 0.0, 1.0);
@@ -631,7 +644,7 @@ export class CatchmentHydrology {
     this.prepareStormGeometries(weather, simTime, false);
     let rainSum = 0;
     for (const nd of this.nodes) {
-      const rain = this.liquidRainAt(weather, nd.north, nd.east, nd.elev);
+      const rain = this.liquidRainAt(weather, simTime, nd.north, nd.east, nd.elev);
       rainSum += rain;
       if (rain > 0.15) {
         // Booting into active rain: assume rain has been falling ~25 min in the catchment already so rivers show realistic response!
@@ -688,7 +701,7 @@ export class CatchmentHydrology {
 
     for (let i = 0; i < n; i++) {
       const nd = this.nodes[i];
-      const rain = this.liquidRainAt(weather, nd.north, nd.east, nd.elev);
+      const rain = this.liquidRainAt(weather, simTime, nd.north, nd.east, nd.elev);
       rainSum += rain;
 
       // 1. Soil moisture balance: wets up during rain, drains toward fair-weather baseflow (`0.35`) when dry.

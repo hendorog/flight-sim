@@ -8,8 +8,8 @@
 // w.visibilityM itself, so code that reads the fields through them computes what it did before they existed.
 // See docs/weather.md for the field and accessor tables.
 
-import { DEG, KT, clamp } from './math';
-import type { CloudType, MidCloudType, PrecipType, StormCell, WeatherSettings, WindAloftLevel } from './types';
+import { DEG, KT, clamp, smoothstep } from './math';
+import type { CloudType, MidCloudType, PrecipType, StormCell, WeatherFront, WeatherFrontType, WeatherSettings, WindAloftLevel } from './types';
 
 // ---------------------------------------------------------------------------------------------- ranges and defaults
 /** Mid-level sheet altitude when midAltM is absent: max(MID_ALT_MIN_DEFAULT_M, cloudTopM + MID_ABOVE_TOP_M), m MSL. */
@@ -39,12 +39,17 @@ export const ALOFT_ALT_MAX_FT = 60_000;
 export const ALOFT_KT_MAX = 250;
 export const ALOFT_TEMP_MIN_C = -90;
 export const ALOFT_TEMP_MAX_C = 50;
+/** Synoptic weather-front parameter limits. */
+export const FRONT_OFFSET_MAX_M = 100_000;
+export const FRONT_SPEED_MAX_KT = 50;
+export const FRONT_STRENGTH_MIN = 0.1;
 /** Koschmieder constant: visibility = KOSCHMIEDER / extinction for a 2 % contrast threshold (as Simulator.ts and render/sky/params.ts use). */
 const KOSCHMIEDER = 3.912;
 
 const CLOUD_TYPES: readonly CloudType[] = ['auto', 'stratus', 'stratocumulus', 'cumulus', 'towering', 'nimbostratus'];
 const MID_TYPES: readonly MidCloudType[] = ['altostratus', 'altocumulus'];
 const PRECIP_TYPES: readonly PrecipType[] = ['none', 'drizzle', 'rain', 'snow'];
+const FRONT_TYPES: readonly WeatherFrontType[] = ['cold', 'warm'];
 
 /** The optional weather keys this module owns, in declaration order (types.ts). */
 export const WEATHER_EXTRA_KEYS = [
@@ -54,6 +59,8 @@ export const WEATHER_EXTRA_KEYS = [
   'midAltM',
   'precipType',
   'precipRateMmH',
+  'precipPatchy',
+  'front',
   'fogTopM',
   'fogVisibilityM',
   'storms',
@@ -75,7 +82,12 @@ export const NO_STORMS: readonly StormCell[] = Object.freeze([]);
  * layer. mountainWaves is 1, the value absent reads as.
  */
 export const NEUTRAL_EXTRAS: Readonly<
-  Required<Pick<WeatherSettings, Exclude<WeatherExtraKey, 'storms' | 'windsAloft'>>> & { storms: undefined; windsAloft: undefined }
+  Required<Pick<WeatherSettings, Exclude<WeatherExtraKey, 'storms' | 'windsAloft' | 'precipPatchy' | 'front'>>> & {
+    precipPatchy: undefined;
+    front: undefined;
+    storms: undefined;
+    windsAloft: undefined;
+  }
 > = Object.freeze({
   cloudType: 'auto',
   midCover: 0,
@@ -83,6 +95,8 @@ export const NEUTRAL_EXTRAS: Readonly<
   midAltM: MID_ALT_MIN_DEFAULT_M,
   precipType: 'none',
   precipRateMmH: 0,
+  precipPatchy: undefined,
+  front: undefined,
   fogTopM: 0,
   fogVisibilityM: FOG_VIS_DEFAULT_M,
   storms: undefined,
@@ -203,6 +217,41 @@ export function precipOf(w: WeatherSettings, out: Precip): Precip {
   out.type = oneOf(PRECIP_TYPES, x.precipType) ? x.precipType : 'none';
   out.rateMmH = out.type !== 'none' && finite(x.precipRateMmH) ? clamp(x.precipRateMmH, 0, PRECIP_RATE_MAX_MMH) : 0;
   return out;
+}
+
+/** True when cloud-coupled patchy precipitation is enabled (`w.precipPatchy === true`). */
+export function precipPatchyOf(w: WeatherSettings): boolean {
+  return (w as Loose).precipPatchy === true;
+}
+
+/** True when `f` has every WeatherFront field with the right type (numbers finite). */
+export function isWeatherFront(f: unknown): f is WeatherFront {
+  if (typeof f !== 'object' || f === null) return false;
+  const v = f as Record<string, unknown>;
+  return (
+    oneOf(FRONT_TYPES, v.type) &&
+    finite(v.offsetM) &&
+    finite(v.fromDeg) &&
+    finite(v.speedKt) &&
+    finite(v.strength)
+  );
+}
+
+/** Clamped WeatherFront when `w.front` is well-formed, else undefined (no synoptic front). */
+export function frontOf(w: WeatherSettings): WeatherFront | undefined {
+  const f = (w as Loose).front;
+  if (!isWeatherFront(f)) return undefined;
+  const offsetM = clamp(f.offsetM, -FRONT_OFFSET_MAX_M, FRONT_OFFSET_MAX_M);
+  const fromDeg = ((f.fromDeg % 360) + 360) % 360;
+  const speedKt = clamp(f.speedKt, 0, FRONT_SPEED_MAX_KT);
+  const strength = clamp(f.strength, FRONT_STRENGTH_MIN, 1);
+  if (offsetM === f.offsetM && fromDeg === f.fromDeg && speedKt === f.speedKt && strength === f.strength) return f;
+  return { type: f.type, offsetM, fromDeg, speedKt, strength };
+}
+
+/** Signed position (m) of the surface frontal boundary along its propagation vector at simulation time `t` (s). */
+export function frontPositionAt(front: WeatherFront, t: number): number {
+  return clamp(front.offsetM, -FRONT_OFFSET_MAX_M, FRONT_OFFSET_MAX_M) + clamp(front.speedKt, 0, FRONT_SPEED_MAX_KT) * KT * t;
 }
 
 /** The ground fog layer, written into `out`: topM 0 when absent, visibilityM FOG_VIS_DEFAULT_M. */
@@ -326,10 +375,18 @@ const _precip: Precip = { type: 'none', rateMmH: 0 };
 /**
  * Prevailing visibility with the precipitation's extinction added, m. Without precipitation (rate 0) it returns
  * w.visibilityM itself, with no arithmetic, so a consumer comparing it with its last value sees no change.
+ * When `precipPatchy` is enabled, localized rain shafts carry their own 3D ray-marched extinction under clouds so
+ * clear-sky visibility between showers stays unreduced (blending in a background overcast mist share only above 0.9 cover).
  */
 export function effectiveVisibilityM(w: WeatherSettings): number {
   const p = precipOf(w, _precip);
   if (p.rateMmH === 0) return w.visibilityM;
+  if (precipPatchyOf(w)) {
+    const cover = finite(w.cloudCover) ? clamp(w.cloudCover, 0, 1) : 1;
+    const overcastShare = 0.45 * smoothstep(0.9, 1.0, cover);
+    if (overcastShare <= 0) return w.visibilityM;
+    return KOSCHMIEDER / (KOSCHMIEDER / w.visibilityM + overcastShare * precipExtinctionPerM(p.type, p.rateMmH));
+  }
   return KOSCHMIEDER / (KOSCHMIEDER / w.visibilityM + precipExtinctionPerM(p.type, p.rateMmH));
 }
 
@@ -358,6 +415,8 @@ export function sanitizeExtras(w: Record<string, unknown>): void {
   drop('midAltM', finite(w.midAltM));
   drop('precipType', oneOf(PRECIP_TYPES, w.precipType));
   drop('precipRateMmH', finite(w.precipRateMmH));
+  drop('precipPatchy', typeof w.precipPatchy === 'boolean');
+  drop('front', isWeatherFront(w.front));
   drop('fogTopM', finite(w.fogTopM));
   drop('fogVisibilityM', finite(w.fogVisibilityM));
   drop('storms', Array.isArray(w.storms) && w.storms.every(isStormCell));

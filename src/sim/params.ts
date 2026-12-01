@@ -17,10 +17,11 @@
 //   top=2600       cloud top, m MSL (at least base + 100 when a base is also given by base= or wx=)
 // Optional weather fields (core/weatherFields.ts, docs/weather.md); absent, the weather has none of them:
 //   wx=fog         a free-flight preset (src/sim/weatherPresets.ts ids: clear, fair, overcast, gusty, lowifr,
-//                  fog, drizzle, rain, snow, thunderstorm), applied first: the other weather parameters override it
+//                  fog, drizzle, rain, snow, showers, coldfront, warmfront, thunderstorm), applied first: the other weather parameters override it
 //   ctype=stratus  low layer type: auto|stratus|stratocumulus|cumulus|towering|nimbostratus
 //   mid=as,0.8[,4500]   mid-level sheet: as (altostratus) or ac (altocumulus), cover 0..1[, altitude m MSL]
-//   precip=rain,4  precipitation: drizzle|rain|snow, rate mm/h 0..50 (precip=none: none)
+//   precip=rain,4[,patchy|uniform]  precipitation: drizzle|rain|snow, rate mm/h 0..50[, patchy under clouds or uniform] (precip=none: none)
+//   front=cold[,-12[,295[,20[,0.85]]]]  synoptic weather front: cold|warm[, signed offset km -100..100[, fromDeg[, speedKt 0..50[, strength 0.1..1]]]] (front=none: none)
 //   fog=60[,200]   ground fog depth above the field, m 0..300[, visibility inside it, m 50..1000]
 //   cb=-12,0[,11[,0.8[,3[,270,15]]]]   a cumulonimbus cell: north km, east km from the airport[, top km MSL
 //                  6..14[, intensity 0..1[, core radius km 1..5[, moving FROM deg, kt]]]]; repeat cb= for up to 6
@@ -88,7 +89,7 @@ import { isR22Demo, type R22DemoId } from './rotorcraft/flights';
 import { sanitizeMoonScale } from './skyPrefs';
 import type { CloudType, MidCloudType, StormCell } from '../core/types';
 import { FOG_TOP_MAX_M, FOG_VIS_MAX_M, FOG_VIS_MIN_M, MAX_STORMS, MID_ALT_MAX_M, NO_STORMS, PRECIP_RATE_MAX_MMH, parseAloftParams } from '../core/weatherFields';
-import { CB_DEFAULT_INTENSITY, CB_DEFAULT_RADIUS_M, CB_DEFAULT_TOP_M, stormCell, weatherPresetById } from './weatherPresets';
+import { CB_DEFAULT_INTENSITY, CB_DEFAULT_RADIUS_M, CB_DEFAULT_TOP_M, stormCell, weatherFront, weatherPresetById } from './weatherPresets';
 
 const CAMERA_MODES: readonly CameraMode[] = ['cockpit', 'chase', 'orbit', 'flyby', 'tower'];
 const CLOUD_TYPES: readonly CloudType[] = ['auto', 'stratus', 'stratocumulus', 'cumulus', 'towering', 'nimbostratus'];
@@ -256,9 +257,33 @@ export function parseParams(search: string): SimParams {
   if (precip?.[0] === 'none') {
     weather.precipType = 'none';
     weather.precipRateMmH = 0;
-  } else if (precip && (precip[0] === 'drizzle' || precip[0] === 'rain' || precip[0] === 'snow') && precip.length === 2 && precip[1].trim() !== '' && Number.isFinite(Number(precip[1]))) {
+    if ('precipPatchy' in weather) weather.precipPatchy = undefined;
+  } else if (
+    precip &&
+    (precip[0] === 'drizzle' || precip[0] === 'rain' || precip[0] === 'snow') &&
+    (precip.length === 2 || (precip.length === 3 && (precip[2] === 'patchy' || precip[2] === 'uniform'))) &&
+    precip[1].trim() !== '' &&
+    Number.isFinite(Number(precip[1]))
+  ) {
     weather.precipType = precip[0];
     weather.precipRateMmH = Math.min(PRECIP_RATE_MAX_MMH, Math.max(0, Number(precip[1])));
+    if (precip.length === 3) weather.precipPatchy = precip[2] === 'patchy';
+  }
+  const frontRaw = q.get('front')?.split(',');
+  if (frontRaw?.[0] === 'none') {
+    if ('front' in weather) weather.front = undefined;
+  } else if (frontRaw && (frontRaw[0] === 'cold' || frontRaw[0] === 'warm') && frontRaw.length <= 5) {
+    const nums = frontRaw.slice(1).map((x) => (x.trim() === '' ? NaN : Number(x)));
+    if (nums.every(Number.isFinite)) {
+      const isCold = frontRaw[0] === 'cold';
+      weather.front = weatherFront({
+        type: frontRaw[0],
+        offsetM: (nums.length >= 1 ? nums[0] : isCold ? -12 : -16) * 1000,
+        fromDeg: nums.length >= 2 ? nums[1] : isCold ? 295 : 245,
+        speedKt: nums.length >= 3 ? nums[2] : isCold ? 20 : 15,
+        strength: nums.length >= 4 ? nums[3] : 0.85,
+      });
+    }
   }
   const fog = list('fog');
   if (fog && fog.length >= 1 && fog.length <= 2) {

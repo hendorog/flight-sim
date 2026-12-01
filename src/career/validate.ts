@@ -10,8 +10,8 @@
 // copy of the payload: placed with `loading: null` cannot be resumed, so the job is dropped), and a stopped job
 // names the field it is held at. Pure: no storage, no DOM.
 
-import type { StormCell, WeatherSettings } from '../core/types';
-import { isAloftTable } from '../core/weatherFields';
+import type { StormCell, WeatherFront, WeatherSettings } from '../core/types';
+import { isAloftTable, isWeatherFront } from '../core/weatherFields';
 import type { LoadingRequest } from '../physics/interfaces';
 import { isDamageItem } from '../physics/damage';
 import {
@@ -96,8 +96,9 @@ const CONTRACT_FIELDS_COVERED: readonly true[] = [
     | 'jobKind' | 'jobId' | 'outcome' | 'blockS' | 'airborneS' | 'nightS' | 'landingsDay' | 'landingsNight' | 'net' | 'repDelta'
     | 'remarks'>,
   true satisfies Covers<WeatherSettings, (typeof WEATHER_NUMBERS)[number] | (typeof WEATHER_OPTIONAL_NUMBERS)[number]
-    | (typeof WEATHER_OPTIONAL_STRINGS)[number] | 'storms' | 'windsAloft'>,
+    | (typeof WEATHER_OPTIONAL_STRINGS)[number] | 'precipPatchy' | 'front' | 'storms' | 'windsAloft'>,
   true satisfies Covers<StormCell, 'northM' | 'eastM' | 'radiusM' | 'topM' | 'intensity' | 'motionDeg' | 'motionKt' | 'lightning'>,
+  true satisfies Covers<WeatherFront, 'type' | 'offsetM' | 'fromDeg' | 'speedKt' | 'strength'>,
 ];
 
 /**
@@ -192,6 +193,11 @@ export function validateWeather(v: unknown): WeatherSettings | null {
   }
   for (const k of WEATHER_OPTIONAL_NUMBERS) if (isNum(v[k])) out[k] = v[k];
   for (const k of WEATHER_OPTIONAL_STRINGS) if (isStr(v[k])) out[k] = v[k];
+  if (isBool(v.precipPatchy)) out.precipPatchy = v.precipPatchy;
+  if (isWeatherFront(v.front)) {
+    const f = v.front;
+    out.front = Object.freeze({ type: f.type, offsetM: f.offsetM, fromDeg: f.fromDeg, speedKt: f.speedKt, strength: f.strength });
+  }
   if (v.storms !== undefined) {
     const storms = allOf(v.storms, stormCell);
     if (storms) out.storms = storms;

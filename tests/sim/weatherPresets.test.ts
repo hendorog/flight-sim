@@ -59,8 +59,11 @@ describe('free-flight weather presets', () => {
   it('holds the new presets with the planned values', () => {
     expect(preset('fog').settings).toMatchObject({ windSpeedKt: 0, cloudCover: 0, fogTopM: 60, fogVisibilityM: 200, visibilityM: 8000, timeOfDay: 6.5 });
     expect(preset('drizzle').settings).toMatchObject({ cloudType: 'stratus', cloudBaseM: 250, cloudTopM: 700, cloudCover: 1, precipType: 'drizzle', precipRateMmH: 0.5 });
-    expect(preset('rain').settings).toMatchObject({ cloudType: 'nimbostratus', cloudBaseM: 600, cloudTopM: 3000, cloudCover: 1, precipType: 'rain', precipRateMmH: 4, midType: 'altostratus', midCover: 0.9, midAltM: 4500 });
-    expect(preset('snow').settings).toMatchObject({ cloudType: 'nimbostratus', isaDeviation: -20, precipType: 'snow', precipRateMmH: 2, visibilityM: 4000 });
+    expect(preset('rain').settings).toMatchObject({ cloudType: 'nimbostratus', cloudBaseM: 600, cloudTopM: 3000, cloudCover: 1, precipType: 'rain', precipRateMmH: 4, precipPatchy: true, midType: 'altostratus', midCover: 0.9, midAltM: 4500 });
+    expect(preset('snow').settings).toMatchObject({ cloudType: 'nimbostratus', isaDeviation: -20, precipType: 'snow', precipRateMmH: 2, precipPatchy: true, visibilityM: 4000 });
+    expect(preset('showers').settings).toMatchObject({ cloudCover: 0.48, precipType: 'rain', precipRateMmH: 6, precipPatchy: true });
+    expect(preset('coldfront').settings.front).toMatchObject({ type: 'cold', offsetM: -11_000, fromDeg: 295, speedKt: 20 });
+    expect(preset('warmfront').settings.front).toMatchObject({ type: 'warm', offsetM: -16_000, fromDeg: 245, speedKt: 15 });
     const ts = preset('thunderstorm').settings;
     expect(ts).toMatchObject({ cloudType: 'towering', cloudCover: 0.3, cloudBaseM: 900, cloudTopM: 2600, isaDeviation: 8, timeOfDay: 15, dayOfYear: 196 });
     // No explicit cells: they are derived from the conditions, which give activity 1.
