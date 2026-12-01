@@ -171,11 +171,12 @@ export function createPA34Gear(): GearConfig {
     // Landing damage (physics/damage.ts). Axial leg loads from drops at MTOW, wings level, lift = weight
     // (tests/gear/damage.test.ts), placed on the landing-damage research's section 7 sink-rate bands: the
     // hard-landing note at V_lim 2.85 m/s (561 fpm); hard / yield / collapse mains-first at 2.85 / 3.4 / 4.6 m/s,
-    // nose-wheel contact at 1.68 / 2.13 / 3.05 m/s. An oleo, once bottomed, folds on a later contact at 40 % of
+    // nose-wheel contact at 2.28 / 3.14 / 4.28 m/s (0.8 / 1.1 / 1.5 of the mains' hard-landing sink rate, the oleo-main types capped at their mains' bands:
+  // the research's lower nose bands marked ordinary firm arrivals as damage). An oleo, once bottomed, folds on a later contact at 40 % of
     // the way from its yield to its ultimate load (an estimate).
     damage: {
       legs: [
-        { kind: 'oleo', hardLoad: 19.9e3, yieldLoad: 32.7e3, ultimateLoad: 69.3e3, bottomedUltimate: 47.3e3, collapsedCompression: 0.14, yield: { text: 'Nose gear drag link damaged', item: 'nose' } },
+        { kind: 'oleo', hardLoad: 38.8e3, yieldLoad: 74.3e3, ultimateLoad: 134.8e3, bottomedUltimate: 98.5e3, collapsedCompression: 0.14, yield: { text: 'Nose gear drag link damaged', item: 'nose' } },
         { kind: 'oleo', hardLoad: 48.7e3, yieldLoad: 71.5e3, ultimateLoad: 138.2e3, bottomedUltimate: 98.2e3, collapsedCompression: 0.2 },
         { kind: 'oleo', hardLoad: 48.7e3, yieldLoad: 71.5e3, ultimateLoad: 138.2e3, bottomedUltimate: 98.2e3, collapsedCompression: 0.2 },
       ],

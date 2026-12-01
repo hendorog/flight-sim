@@ -48,13 +48,13 @@ interface Type {
 }
 
 const TYPES: Type[] = [
-  { name: 'C172S', def: C172S_DEFINITION, speed: 25, mains: [2.62, 6.0, 8.4], nose: [1.68, 2.13, 3.66], mainYield: 'bent' },
-  { name: 'C152', def: C152_DEFINITION, speed: 22, mains: [2.41, 6.0, 8.45], nose: [1.68, 2.13, 3.5], mainYield: 'bent' },
-  { name: 'PA-38', def: PA38_DEFINITION, speed: 26, mains: [2.57, 6.0, 8.7], nose: [1.45, 1.83, 2.9], mainYield: 'bent' },
-  { name: 'DA20', def: DA20_DEFINITION, speed: 24, mains: [2.6, 6.0, 8.5], nose: [1.45, 1.83, 2.9], mainYield: 'bent' },
-  { name: 'PA-34', def: PA34_DEFINITION, speed: 31, mains: [2.85, 3.4, 4.6], nose: [1.68, 2.13, 3.05], mainYield: 'bottomed' },
-  { name: 'C208', def: C208_DEFINITION, speed: 31, mains: [3.05, 6.0, 8.5], nose: [2.13, 2.74, 3.96], mainYield: 'bent' },
-  { name: 'PC-12', def: PC12_DEFINITION, speed: 35, mains: [3.05, 3.7, 5.0], nose: [1.83, 2.29, 3.35], mainYield: 'bottomed' },
+  { name: 'C172S', def: C172S_DEFINITION, speed: 25, mains: [2.62, 6.0, 8.4], nose: [2.1, 2.88, 3.93], mainYield: 'bent' },
+  { name: 'C152', def: C152_DEFINITION, speed: 22, mains: [2.41, 6.0, 8.45], nose: [1.93, 2.65, 3.62], mainYield: 'bent' },
+  { name: 'PA-38', def: PA38_DEFINITION, speed: 26, mains: [2.57, 6.55, 8.75], nose: [2.06, 2.83, 3.85], mainYield: 'bent' },
+  { name: 'DA20', def: DA20_DEFINITION, speed: 24, mains: [2.6, 6.0, 8.5], nose: [2.08, 2.86, 3.9], mainYield: 'bent' },
+  { name: 'PA-34', def: PA34_DEFINITION, speed: 31, mains: [2.85, 3.4, 4.6], nose: [2.28, 3.14, 4.28], mainYield: 'bottomed' },
+  { name: 'C208', def: C208_DEFINITION, speed: 31, mains: [3.05, 6.0, 8.5], nose: [2.44, 3.36, 4.57], mainYield: 'bent' },
+  { name: 'PC-12', def: PC12_DEFINITION, speed: 35, mains: [3.05, 3.7, 5.0], nose: [2.44, 3.36, 4.57], mainYield: 'bottomed' },
 ];
 
 const massCache = new Map<AircraftDefinition, MassProperties>();
@@ -184,7 +184,7 @@ describe('sink-rate bands at MTOW', () => {
 
   test('PA-38: a hard arrival flexes the leaf mains up until the tyres strike the lower wing skin, short of bending them', () => {
     const t = TYPES[2];
-    const stopAt = 5.2;
+    const stopAt = 6.25;
     const skin = /^(Left|Right) wheel struck the lower wing skin/;
     const struck = (rig: GearRig) => rig.output.damage!.events.filter((e) => skin.test(e.text));
     const reaches = (s: number) => struck(drop(t, s, 'mains')).length > 0;

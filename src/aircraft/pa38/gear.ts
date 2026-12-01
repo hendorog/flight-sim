@@ -160,17 +160,18 @@ export function createPA38Gear(): GearConfig {
     // Contact speeds of a 52 KCAS (27 m/s) landing stall: 1.6 and 1.4 times it (gearConfig.ts rule of thumb).
     // Landing damage (physics/damage.ts). Axial leg loads from drops at MTOW, wings level, lift = weight
     // (tests/gear/damage.test.ts), placed on the landing-damage research's section 7 sink-rate bands: the
-    // hard-landing note at V_lim 2.57 m/s (505 fpm); hard / wing-skin stop / yield / collapse mains-first at 2.57 / 5.3 / 6.0 / 8.0 m/s (collapse: an 8 m/s drop's load, 8.7 once the set is in),
-    // nose-wheel contact at 1.45 / 1.83 / 2.9 m/s. An oleo, once bottomed, folds on a later contact at 40 % of
+    // hard-landing note at V_lim 2.57 m/s (505 fpm); hard / wing-skin stop / yield / collapse mains-first at 2.57 / 6.2 / 6.5 / 8.0 m/s (the stop and the yield came at 5.3 / 6.0 while the nose leg folded first and left the mains the whole load) (collapse: an 8 m/s drop's load, 8.7 once the set is in),
+    // nose-wheel contact at 2.06 / 2.83 / 3.85 m/s (0.8 / 1.1 / 1.5 of the mains' hard-landing sink rate, the oleo-main types capped at their mains' bands:
+  // the research's lower nose bands marked ordinary firm arrivals as damage). An oleo, once bottomed, folds on a later contact at 40 % of
     // the way from its yield to its ultimate load (an estimate). The leaf mains are the owner's (a light-aircraft
     // pilot's) call: a hard arrival flexes them up until the tyre strikes the lower wing skin (MAIN_STOP; a skin
     // dent and the attach bolts to check, SB 1200, not a collapse), they bend only well beyond that and would
     // break only beyond an 8 m/s drop's load, past the 7 m/s terrain impact.
     damage: {
       legs: [
-        { kind: 'oleo', hardLoad: 9.8e3, yieldLoad: 11.7e3, ultimateLoad: 32.6e3, bottomedUltimate: 20.1e3, collapsedCompression: 0.11, yield: { text: 'Nose gear oleo damaged: engine mount inspection', item: 'nose' } },
-        { kind: 'spring', hardLoad: 7.4e3, yieldLoad: 19.2e3, ultimateLoad: 30.3e3, collapsedCompression: 0.25, stop: { text: 'Left wheel struck the lower wing skin: skin dent, gear attach bolts to inspect (SB 1200)' }, yield: { text: 'Left main gear leg bent: attach bolts to replace (SB 1200)' } },
-        { kind: 'spring', hardLoad: 7.4e3, yieldLoad: 19.2e3, ultimateLoad: 30.3e3, collapsedCompression: 0.25, stop: { text: 'Right wheel struck the lower wing skin: skin dent, gear attach bolts to inspect (SB 1200)' }, yield: { text: 'Right main gear leg bent: attach bolts to replace (SB 1200)' } },
+        { kind: 'oleo', hardLoad: 14.0e3, yieldLoad: 31.0e3, ultimateLoad: 67.9e3, bottomedUltimate: 45.8e3, collapsedCompression: 0.11, yield: { text: 'Nose gear oleo damaged: engine mount inspection', item: 'nose' } },
+        { kind: 'spring', hardLoad: 7.4e3, yieldLoad: 22e3, ultimateLoad: 30.3e3, collapsedCompression: 0.25, stop: { text: 'Left wheel struck the lower wing skin: skin dent, gear attach bolts to inspect (SB 1200)' }, yield: { text: 'Left main gear leg bent: attach bolts to replace (SB 1200)' } },
+        { kind: 'spring', hardLoad: 7.4e3, yieldLoad: 22e3, ultimateLoad: 30.3e3, collapsedCompression: 0.25, stop: { text: 'Right wheel struck the lower wing skin: skin dent, gear attach bolts to inspect (SB 1200)' }, yield: { text: 'Right main gear leg bent: attach bolts to replace (SB 1200)' } },
       ],
     },
     impact: { sinkRate: 7, speed: 43, steepSpeed: 37, steepPath: 12 * DEG },
