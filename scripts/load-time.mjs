@@ -66,11 +66,12 @@ try {
         const incl = new Map();
         const walk = (id) => { let v = self.get(id) ?? 0; for (const c of byId.get(id).children ?? []) v += walk(c); incl.set(id, v); return v; };
         walk(profile.nodes[0].id);
-        const agg = (m) => { const a = new Map(); for (const [id, v] of m) { const k = name(byId.get(id)); a.set(k, (a.get(k) ?? 0) + v); } return [...a].sort((x, y) => y[1] - x[1]).slice(0, 22).map(([k, v]) => `${v.toFixed(0).padStart(7)} ms  ${k}`).join('\n'); };
+        const agg = (m) => { const a = new Map(); for (const [id, v] of m) { const k = name(byId.get(id)); a.set(k, (a.get(k) ?? 0) + v); } return [...a].sort((x, y) => y[1] - x[1]).slice(0, Number(flags.top ?? 22)).map(([k, v]) => `${v.toFixed(0).padStart(7)} ms  ${k}`).join('\n'); };
         console.log(`\n== main thread, ${title}\n-- self\n${agg(self)}\n-- inclusive\n${agg(incl)}`);
       };
       const terrainAt = r.phases.find((ph) => ph.label.startsWith('Terrain'))?.at ?? 0;
       const afterTerrain = r.phases[r.phases.findIndex((ph) => ph.label.startsWith('Terrain')) + 1]?.at ?? r.ready;
+      report(r.boot.scriptAt, r.phases[0].at, 'the world build (script start to the first boot phase)');
       report(terrainAt, afterTerrain, 'the Terrain phase');
     }
     const flyable = r.phases.at(-1).at;
