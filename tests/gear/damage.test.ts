@@ -475,6 +475,20 @@ describe('the flight model', () => {
     expect(Math.abs(fm.state.altitudeAGL - def.geometry.restHeight)).toBeLessThan(0.06);
     expect(fm.state.wheels[0].load).toBeGreaterThan(0);
     expect(fm.repair()).toBeNull();
+    // In the air (a damaged aircraft that flew on): the damage goes, the flight is not moved.
+    fm.reset({ position: { x: 0, y: 0, z: -(120 + 300) }, heading: 0, airspeed: 30, onGround: false, engineRunning: true }, env);
+    fm.restoreDamage(saved);
+    expect(fm.state.damage!.legs[0].status).toBe('collapsed');
+    const air = { ...fm.state.position };
+    expect(fm.repair()).toBe('air');
+    expect(fm.state.position).toEqual(air);
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(fm.state.damage!.legs[0].status).toBe('ok');
+    expect(fm.powerplant.units[0].seized).toBe(false);
+    for (let i = 0; i < 240; i++) fm.step(1 / 240, fm.trimControls, env);
+    expect(fm.damageEvents).toEqual([]);
+    expect(fm.state.crashed).toBe(false);
+    expect(fm.state.altitudeAGL).toBeGreaterThan(250);
     // A new flight clears it all.
     fm.reset({ position: { x: 0, y: 0, z: -(120 + 2) }, heading: 0, airspeed: 0, onGround: true, engineRunning: true }, env);
     expect(fm.state.damage!.events).toEqual([]);

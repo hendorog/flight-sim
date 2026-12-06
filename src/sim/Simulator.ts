@@ -1235,6 +1235,8 @@ export class Simulator {
   readonly recorder = new FlightRecorder();
   private replay: { t: number; speed: number; playing: boolean; camera: CameraMode } | null = null;
   private replayBar: ReplayBar | null = null;
+  /** Recording stops this long after a crash (simulation time, s): the wreck at rest would push the crash out of the ring. */
+  private recordUntil = Infinity;
   /** When each boot phase began (its loading-screen label), ms since navigation start; the last entry is 'Ready'. */
   readonly bootPhases: { label: string; at: number }[] = [];
 
@@ -1244,9 +1246,11 @@ export class Simulator {
       // A new flight: the replay ends and its recording goes.
       this.stopReplay();
       this.recorder.clear();
+      this.recordUntil = Infinity;
       systems.panel.reset(ctx.state);
       this.post.snapExposure();
     });
+    ctx.events.on('crash', () => (this.recordUntil = this.physics.time + 3));
     // The pilot "sets the altimeter from the ATIS" when the weather changes.
     ctx.events.on('weatherChanged', () => {
       ctx.controls.kollsmanHpa = ctx.weather.qnhHpa;
@@ -1885,7 +1889,7 @@ export class Simulator {
     if (physics.lastAdvance > 0) this.flown = true;
     // The recorder keeps what was drawn while the flight ran; a replay writes a recorded state over it instead.
     if (replay) this.stepReplay(replay, wallDt);
-    else if (physics.lastAdvance > 0) this.recorder.record(physics.renderState, physics.time);
+    else if (physics.lastAdvance > 0 && physics.time <= this.recordUntil) this.recorder.record(physics.renderState, physics.time);
     // What the aircraft's and the cameras' animation advance by: the replay's own time while one runs.
     const visualDt = replay ? (replay.playing ? wallDt * replay.speed : 0) : subsystemDt;
     this.saveClock += wallDt;
@@ -1912,8 +1916,8 @@ export class Simulator {
     // The Flight School: telemetry, runner, coach, safety, speech, UI models (needs the fresh panel readings).
     // (Not during a replay: they would read a recorded state as the flight's.)
     if (this.training && !replay) this.run('training', this.training, subsystemDt);
-    if (this.traffic) this.run('traffic', this.traffic, subsystemDt);
-    if (this.radio) this.run('radio', this.radio, subsystemDt);
+    if (this.traffic && !replay) this.run('traffic', this.traffic, subsystemDt);
+    if (this.radio && !replay) this.run('radio', this.radio, subsystemDt);
     // The Career's job monitor (it reads frameSimDt: run= hands it the whole fast-forwarded time) and its strip.
     if (this.career && !replay) this.run('career', this.career, subsystemDt);
     s.ui.demoFlying = !!this.demo && this.demo.outcome !== 'taken-over';

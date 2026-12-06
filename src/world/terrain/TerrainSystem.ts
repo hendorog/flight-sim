@@ -95,6 +95,8 @@ export class TerrainSystem implements Subsystem {
   private readonly fallMaterials: THREE.Material[] = [];
   /** Impounded hydro-dam reservoir lakes (present day, where narrow gorges with large catchments were dammed). */
   private readonly reservoirs: THREE.Mesh[] = [];
+  /** The dams' tail channels' water (damTailChannel.ts): not moved with the reservoirs' level. */
+  private readonly tailChannels: THREE.Mesh[] = [];
   /** Animated hydro-dam spillway chutes, hydraulic-jump aprons, mist plumes, and powerhouse tailraces. */
   private readonly spillways: DamSpillwayRig[] = [];
   private readonly damFlowUniform = { value: new THREE.Vector4(1, 1, FLOW_MAP_HALF_M, 0) };
@@ -241,7 +243,7 @@ export class TerrainSystem implements Subsystem {
       for (const g of createDamTailChannelGeometries(infraPlan.dams)) {
         const m = new THREE.Mesh(g, this.waterMaterial);
         m.name = 'hydro-tail-channel';
-        this.reservoirs.push(m);
+        this.tailChannels.push(m);
         this.waterGroup.add(m);
       }
       for (const rig of createDamSpillwayRigs(infraPlan.dams, this.textures.noise, this.waterUniforms)) {
@@ -376,6 +378,8 @@ export class TerrainSystem implements Subsystem {
     this.fallMaterials.length = 0;
     for (const m of this.reservoirs) m.geometry.dispose();
     this.reservoirs.length = 0;
+    for (const m of this.tailChannels) m.geometry.dispose();
+    this.tailChannels.length = 0;
     for (const s of this.spillways) s.dispose();
     this.spillways.length = 0;
     this.root.removeFromParent();
