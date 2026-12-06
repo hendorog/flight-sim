@@ -9,6 +9,7 @@
 // the drainage leaves behind its breach cuts (drainage.ts LakeMask: the water covers the ground below the pond's level
 // across its lattice cells); ellipses fitted to them place what goes by a lake.
 
+import { keepStage, StageCheck, takeStage } from './buildStages';
 import { hash2i, gnoise } from './noise';
 import { LAKE_ZONE, PolylineIndex, CHANNEL_BANK, type FlowHit, type PolylineNear, type ChannelNear, type Hydrology, type Lake, type NetworkQuery, type OxbowHit, type RiverHit, type RiverLine, type ValleyHit, type ValleyNear } from './hydrology';
 import { cellEast, cellNorth, LAKE_RASTER, type Drainage, type DrainLine, type LakeMask } from './drainage';
@@ -1532,7 +1533,18 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   // either side (roomAcross), the law's swings and wavelengths from its reach state, the bounded two-level thread. Its
   // samples are its course's at the thread's place along it (level, catchment, breach); a stream joining another meets
   // that one's thread where it joins (its end pulled onto it, as a river's, over three times the gap).
-  {
+  // (A stage of the build, buildStages.ts: the block reads the traced streams, the rivers they join and the settings,
+  // and leaves each stream's arrays, its room and the end trims' count.)
+  const threadCheck = new StageCheck().num(nR).num(traced.streams.length);
+  for (const st of traced.streams) threadCheck.arr(st.north).arr(st.east).arr(st.s).arr(st.level).arr(st.halfWidth).arr(st.area).arr(st.breach).arr(st.cut).num(st.joins).num(st.joinS).num(st.held).num(st.pool).str(st.end);
+  for (const r of rivers) threadCheck.arr(r.north).arr(r.east).arr(r.s).arr(r.level).arr(r.halfWidth);
+  const threadStage = takeStage<{ streams: StreamLine[]; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number } }>('streamThreads', threadCheck.value);
+  if (threadStage) {
+    threadStage.streams.forEach((st, j) => Object.assign(traced.streams[j], st));
+    threadStage.room.forEach((room, j) => { if (room) lineRoom[nR + j] = room; });
+    endTrims.n = threadStage.trims.n;
+    endTrims.m = threadStage.trims.m;
+  } else {
     const tS0 = performance.now();
     const ns = traced.streams.length;
     /** Each stream's old arc length to its new, for the streams joining it. */
@@ -1775,6 +1787,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       st.s = s2;
     }
     formMs.streams = performance.now() - tS0;
+    keepStage('streamThreads', threadCheck.value, { streams: traced.streams.map((st) => ({ ...st })), room: traced.streams.map((_, j) => lineRoom[nR + j] ?? null), trims: { n: endTrims.n, m: endTrims.m } });
   }
   const streamLines: Array<{ north: Float64Array; east: Float64Array; level: Float64Array; halfWidth: Float64Array; s: Float64Array; breach: Float64Array; cut: Float64Array }> = [];
   const streamJoins: number[] = [];
@@ -2109,6 +2122,48 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   // water only where a step is higher than the water is deep.
   const formOfLine: Array<{ bedR: Float32Array; bedL: Float32Array; wetR: Float32Array; wetL: Float32Array; depth: Float32Array; bankH: Float32Array; bankTan: Float32Array; braid?: { K: Float32Array; share: Float32Array; ph: Float64Array; ps: Float64Array; tn: Float32Array; te: Float32Array; row: Uint8Array; rows: { idx: Int32Array; n: Float64Array; e: Float64Array; tn: Float32Array; te: Float32Array }; twin: BraidRibbon } }> = [];
   const formStats = { samples: 0, wideBed: 0, braided: 0, white: 0, ms: formMs };
+  // (The form pass is a stage of the build, buildStages.ts: it reads the lines, their flows and rooms and leaves each
+  // line's form, its water's half-width and level, its flow's kind, and - on the thread that draws them - the ribbons'
+  // junction attributes. A payload without those attributes is not taken where they are wanted.)
+  const wantRibbonAttrs = typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === 'undefined';
+  type TailRow = NonNullable<RiverLine['mouthTail']>[0];
+  let inBraidOf: Array<Uint8Array | undefined> = [];
+  let mouthInOf: Array<Float32Array | undefined> = [];
+  let braidCrossOf: Array<Float32Array | undefined> = [];
+  let joinKeepOf: Array<Uint8Array | undefined> = [];
+  let mouthTailOf: Array<[TailRow, TailRow] | undefined> = [];
+  let glacialOf: Array<Float32Array | undefined> = [];
+  const formCheck = new StageCheck().num(nR).num(allLines.length);
+  allLines.forEach((c, li) => {
+    const x = c as { cut?: Float64Array; breach?: Float64Array };
+    const f = flows[li];
+    const room = lineRoom[li];
+    formCheck.arr(c.north).arr(c.east).arr(c.s).arr(c.level).arr(c.halfWidth).arr(x.cut).arr(x.breach).arr(channelArea[li]).arr(f.gradient).arr(f.steepness).arr(f.regime).arr(f.speed).arr(room?.s).arr(room?.L).arr(room?.R).arr(room?.B).num(kinds[li]).num(joinsOf(li)).num(joinsOf(li) >= 0 ? joinSOf(li) : -1);
+  });
+  type FormStage = { ribbon: boolean; form: typeof formOfLine; stats: { samples: number; wideBed: number; braided: number; white: number }; half: Float64Array[]; level: Float64Array[]; steepness: Float32Array[]; regime: Uint8Array[]; inBraid: typeof inBraidOf; mouthIn: typeof mouthInOf; braidCross: typeof braidCrossOf; joinKeep: typeof joinKeepOf; mouthTail: typeof mouthTailOf; glacial: typeof glacialOf };
+  let formStage = takeStage<FormStage>('form', formCheck.value);
+  if (formStage && wantRibbonAttrs && !formStage.ribbon) formStage = null;
+  if (formStage) {
+    formOfLine.length = 0;
+    formOfLine.push(...formStage.form);
+    Object.assign(formStats, formStage.stats);
+    allLines.forEach((c, li) => {
+      c.halfWidth.set(formStage!.half[li]);
+      c.level.set(formStage!.level[li]);
+      flows[li].steepness.set(formStage!.steepness[li]);
+      flows[li].regime.set(formStage!.regime[li]);
+      // (A braided bed's twin reads its line's own arrays - the airfields' hold moves the level after this pass: the
+      // copy's are put back on them. Its bed and water edges are the form's own, shared within the copy.)
+      const twin = formStage!.form[li]?.braid?.twin;
+      if (twin) Object.assign(twin, { north: c.north, east: c.east, level: c.level });
+    });
+    inBraidOf = formStage.inBraid;
+    mouthInOf = formStage.mouthIn;
+    braidCrossOf = formStage.braidCross;
+    joinKeepOf = formStage.joinKeep;
+    mouthTailOf = formStage.mouthTail;
+    glacialOf = formStage.glacial;
+  } else {
   const tForm0 = performance.now();
   /** Each line's law per sample (catchment for its width, gradient, room each side, bend), then its widths. */
   const lawLine = allLines.map((c, li) => {
@@ -2523,12 +2578,11 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   // main thread (and in Node tests); terrain/orography/macro Web Workers still execute the identical c.level and
   // bedR/bedL/wetR/wetL confluence grading below so carved ground and gravel beds stay bit-identical.
   const needRibbonAttrs = typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === 'undefined';
-  const inBraidOf: Array<Uint8Array | undefined> = needRibbonAttrs ? allLines.map(() => undefined) : [];
-  const mouthInOf: Array<Float32Array | undefined> = needRibbonAttrs ? allLines.map(() => undefined) : [];
-  const braidCrossOf: Array<Float32Array | undefined> = needRibbonAttrs ? allLines.map(() => undefined) : [];
-  const joinKeepOf: Array<Uint8Array | undefined> = needRibbonAttrs ? allLines.map(() => undefined) : [];
-  type TailRow = NonNullable<RiverLine['mouthTail']>[0];
-  const mouthTailOf: Array<[TailRow, TailRow] | undefined> = needRibbonAttrs ? allLines.map(() => undefined) : [];
+  inBraidOf = needRibbonAttrs ? allLines.map(() => undefined) : [];
+  mouthInOf = needRibbonAttrs ? allLines.map(() => undefined) : [];
+  braidCrossOf = needRibbonAttrs ? allLines.map(() => undefined) : [];
+  joinKeepOf = needRibbonAttrs ? allLines.map(() => undefined) : [];
+  mouthTailOf = needRibbonAttrs ? allLines.map(() => undefined) : [];
   for (let li = 0; li < allLines.length; li++) {
     const j = joinsOf(li);
     if (j < 0 || (li >= nR && streamEnds[li - nR] === 'lake')) continue;
@@ -2850,7 +2904,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   // Propagate glacial rock-flour turbidity (0..1) down the river network in topological order (tributaries before
   // receivers) with 24 km settling decay and catchment-weighted confluence mixing so glacial braided tributaries colour
   // their downstream gorges and confluences realistically. Only needed for main-thread water ribbons.
-  const glacialOf: Array<Float32Array | undefined> = needRibbonAttrs ? new Array(allLines.length) : [];
+  glacialOf = needRibbonAttrs ? new Array(allLines.length) : [];
   if (needRibbonAttrs) {
     const nL = allLines.length;
     const hopD = new Int32Array(nL);
@@ -2937,6 +2991,12 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     }
   }
   formMs.form = performance.now() - tForm0;
+  keepStage('form', formCheck.value, {
+    ribbon: needRibbonAttrs, form: formOfLine, stats: { samples: formStats.samples, wideBed: formStats.wideBed, braided: formStats.braided, white: formStats.white },
+    half: allLines.map((c) => c.halfWidth), level: allLines.map((c) => c.level), steepness: flows.map((f) => f.steepness), regime: flows.map((f) => f.regime),
+    inBraid: inBraidOf, mouthIn: mouthInOf, braidCross: braidCrossOf, joinKeep: joinKeepOf, mouthTail: mouthTailOf, glacial: glacialOf,
+  } satisfies FormStage);
+  }
   // (The lines' rooms were the form pass's alone.)
   lineRoom.length = 0;
   (traced.report as unknown as { form?: typeof formStats }).form = formStats;

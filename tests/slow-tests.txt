@@ -62,3 +62,4 @@ tests/training/instructorPilot.test.ts
 tests/training/starts.test.ts
 tests/training/taxiCalls.test.ts
 tests/atc/trafficFlown.test.ts
+tests/terrain/stageCache.test.ts
