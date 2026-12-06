@@ -51,7 +51,7 @@ import { era, isPresent } from '../world/era/eraState';
 import { spawnWindAdvice } from './eraChooser';
 import { FieldGuide } from './fieldGuide';
 import { sightingToastText } from '../world/fauna/fieldGuideData';
-import { CrashDialog, FpsMeter, HintsCard, LoadingScreen, Toasts, type CrashAction } from './overlays';
+import { CrashDialog, FpsMeter, HintsCard, LoadingScreen, takeBootScreen, Toasts, type CrashAction } from './overlays';
 import type { SchoolUi } from './school/schoolUi';
 import type { CareerMenuLink, CareerModalLink } from '../career/types';
 import { CAREER_STRIP_CLEARANCE } from '../career/ui/strip';
@@ -261,7 +261,8 @@ export class UISystem implements Subsystem, MenuHost {
       },
     });
     // The loading screen exists from construction so it can cover the page while other modules load.
-    this.loading = new LoadingScreen(this.root, opts.title);
+    // (The simulator's own load already has one up, from main.ts, over the whole page: taken over as it is.)
+    this.loading = takeBootScreen() ?? new LoadingScreen(this.root, opts.title);
     window.addEventListener('keydown', this.onKeyCapture, true);
     window.addEventListener('keydown', this.onKey);
   }
@@ -286,8 +287,6 @@ export class UISystem implements Subsystem, MenuHost {
     this.menu = new PauseMenu(this.root, this.bindings, this);
     this.menu.setGamepads(this.gamepads);
     clicks.attach(ctx);
-    // Keep the loading screen on top of everything created after it.
-    this.root.appendChild(this.root.querySelector('.loading')!);
     const ev = ctx.events;
     this.unsubscribe.push(
       ev.on('crash', (e) => {
@@ -431,6 +430,16 @@ export class UISystem implements Subsystem, MenuHost {
 
   setLoadingProgress(fraction: number, label?: string): void {
     this.loading.setProgress(fraction, label);
+  }
+
+  /** A phase of the simulator's load begins (the bar and the countdown run by its clock: overlays.ts). */
+  loadingPhase(label: string): void {
+    this.loading.phase(label);
+  }
+
+  /** The loading screen's text within a phase. */
+  setLoadingLabel(label: string): void {
+    this.loading.setLabel(label);
   }
 
   hideLoading(): void {

@@ -371,13 +371,13 @@ export class Simulator {
       bindings: [...keyBindingsFor(def.input), ...SHELL_BINDINGS, ...TRAINING_KEYS],
       hold: (action, down, engine) => lateInput?.hold(action, down, engine),
     });
-    const progress = async (f: number, label: string): Promise<void> => {
+    const progress = async (label: string): Promise<void> => {
       // (Boot measurements, scripts/load-time.mjs: when each phase began, ms since the page's navigation start.)
       this.bootPhases.push({ label, at: performance.now() });
-      ui.setLoadingProgress(f, label);
+      ui.loadingPhase(label);
       await nextFrame();
     };
-    await progress(0.02, 'Starting the renderer');
+    await progress('Starting the renderer');
 
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none';
@@ -396,7 +396,7 @@ export class Simulator {
     canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
 
-    await progress(0.06, 'Building the flight model');
+    await progress('Building the flight model');
     const events = createEventBus();
     // The Career's store and boot plan first (src/career/boot.ts): a snapshot's Career block survives only when it
     // belongs to the store's placed job of this type, and the plan may override resume= (null: the URL's own).
@@ -558,7 +558,7 @@ export class Simulator {
 
     // Sky first (lights, shadows, environment map), then the camera at the scenario start so the
     // terrain preload streams the right area.
-    await progress(0.14, 'Sky and atmosphere');
+    await progress('Sky and atmosphere');
     const sky = new SkySystem();
     sky.init(ctx);
     // The tower camera stands at eye height in the glass cab (the roof overhang just shows at the top).
@@ -581,7 +581,7 @@ export class Simulator {
     this.updateCamera(0, cameras);
     sky.update(0, ctx);
 
-    await progress(0.22, 'Aircraft');
+    await progress('Aircraft');
     const aircraft = new AircraftVisual({ airframe: presentation.visual, panelDef: presentation.panel });
     aircraft.init(ctx);
     const panel = new InstrumentPanel({
@@ -601,13 +601,13 @@ export class Simulator {
     void aircraft.textureBake.finally(() => (liveryBaked = true));
     this.liveryBaked = () => liveryBaked;
 
-    await progress(0.34, 'Airport and valley');
+    await progress('Airport and valley');
     catchmentFlow.setRunoffOverride(p.runoff);
     // 'flats' (no airport in the era): bare mode (accepted and ignored until the Flats package lands).
     const airport = new AirportSystem({ heightAt: terrainHeight, bare: era().world.airport === 'flats' });
     airport.init(ctx);
 
-    await progress(0.42, 'Terrain (streaming tiles around the start position)');
+    await progress('Terrain (streaming tiles around the start position)');
     // An era without the valley town keeps no land-cover clearing for it.
     const terrain = new TerrainSystem({ town: era().terrain.town ? undefined : false });
     const terrainDone = terrain.init(ctx);
@@ -616,8 +616,7 @@ export class Simulator {
     void terrainDone.finally(() => (terrainFinished = true));
     while (!terrainFinished) {
       const s = terrain.stats;
-      const f = s.resident / Math.max(1, s.resident + s.inflight);
-      ui.setLoadingProgress(0.42 + 0.4 * f, `Terrain: ${s.resident} tiles, ${s.inflight} building`);
+      ui.setLoadingLabel(`Terrain: ${s.resident} tiles, ${s.inflight} building`);
       await new Promise((r) => setTimeout(r, 100));
     }
     await terrainDone;
@@ -628,11 +627,11 @@ export class Simulator {
     // shadow scan and the shader warm-up, so every mesh it will ever draw is patched and compiled.
     const fauna = createFaunaSystem(era());
     if (fauna) {
-      await progress(0.83, 'Wildlife');
+      await progress('Wildlife');
       await fauna.init(ctx);
     }
 
-    await progress(0.84, 'Controls, instruments and sound');
+    await progress('Controls, instruments and sound');
     const input = new InputSystem({ view: cameras, profile: def.input });
     lateInput = input;
     input.init(ctx);
@@ -774,7 +773,7 @@ export class Simulator {
     ui.setYokeIndicator(() => input.getYokeIndicator());
     ui.assists = input.assists;
 
-    await progress(0.9, 'Post-processing and clouds');
+    await progress('Post-processing and clouds');
     const post = new PostPipeline(renderer, scene, camera);
     // The era's softer veiling glare (Deep Time inc 2 look gate): the safari flies west at dusk with the sun ~7 deg up
     // and 27 deg right of the nose, and the present day's coated-camera veil (3) whitens the volcano's side of the
@@ -809,11 +808,11 @@ export class Simulator {
     // While a curtain is up nothing may be operated underneath it (the menu stays clickable otherwise).
     window.addEventListener('keydown', this.onKeyWhileCurtain, true);
 
-    await progress(0.95, 'Compiling shaders');
+    await progress('Compiling shaders');
     this.warmUpShaders();
 
     this.installAutomation();
-    await progress(1, 'Ready');
+    await progress('Ready');
     ui.hideLoading();
     const lessonResumed = !!resumed && resumed.snapshot.training !== undefined && validateTrainingBlock(resumed.snapshot.training) !== null;
     const jobResumed = !!resumed && resumed.snapshot.career !== undefined && validateCareerBlock(resumed.snapshot.career) !== null;

@@ -6,6 +6,7 @@ import type { UiProfile } from '../aircraft/types';
 import { parkingBrakeStepText } from './cues';
 import { era } from '../world/era/eraState';
 import { el } from './dom';
+import { BootClock, remainingText } from './bootEstimate';
 import { ERA_LOADING_LINES, eraLoadingTitle } from './eraChooser';
 
 /** Loading-screen title when the shell gives none. */
@@ -21,23 +22,82 @@ const LOADING_TIPS = [
   'Tip: keep the slip ball centred with the rudder (Z / X): "step on the ball".',
 ];
 
+/**
+ * The loading screen's stylesheet: its own, not under #fsui, since the screen is up before the rest of the UI exists
+ * (main.ts builds it first thing; index.html's body carries the same background until then).
+ */
+const LOADING_CSS = /* css */ `
+.fs-loading { position: fixed; inset: 0; z-index: 30; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 120%, #33506e 0%, #111a26 55%, #070a0f 100%); transition: opacity .6s; user-select: none;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; color: #eef3f8; font-size: 14px; -webkit-font-smoothing: antialiased; }
+.fs-loading * { box-sizing: border-box; }
+.fs-loading.hidden { display: none; }
+.fs-loading.done { opacity: 0; }
+.fs-loading .title { font-size: 34px; font-weight: 700; letter-spacing: .02em; }
+.fs-loading .tag { color: #9aa8b6; margin: 6px 0 34px; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
+.fs-loading .track { width: min(420px, 70vw); height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.fs-loading .track i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(0); will-change: transform; background: linear-gradient(90deg, #52c3ff, #b8ecff); }
+.fs-loading .under { width: min(420px, 70vw); margin-top: 12px; display: flex; justify-content: space-between; gap: 16px; color: #9aa8b6; font-size: 12px; line-height: 16px; }
+.fs-loading .label { min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-loading .left { flex: none; height: 16px; overflow: hidden; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fs-loading .left div { will-change: transform; }
+.fs-loading .left span { display: block; height: 16px; }
+.fs-loading .tip { position: absolute; bottom: 42px; left: 50%; transform: translateX(-50%); width: min(620px, 86vw); text-align: center;
+  color: rgba(238,243,248,.62); font-size: 13px; line-height: 1.5; }
+`;
+
+/** Height of one line of the countdown, px (LOADING_CSS). */
+const LEFT_LINE_PX = 16;
+/** The bar stops short of full until the load is over. */
+const BAR_CAP = 0.985;
+/** A phase past its expected time by this much says so in place of the countdown, ms. */
+const OVERRUN_SAID_MS = 2500;
+
+/** The bar's present animation: f0 to f1 over d1 ms (the phase, as expected), then on to f2 over d2 (should it overrun). */
+interface BarRun {
+  t0: number;
+  f0: number;
+  f1: number;
+  d1: number;
+  f2: number;
+  d2: number;
+}
+
+/**
+ * The loading screen: title, bar, the phase's label, the time left and a tip. With a BootClock (timed(), the
+ * simulator's own load) the bar and the countdown run by the clock: each phase() lays out the motion to the phase's
+ * expected end as transform animations, which the compositor carries on with while the page's main thread is busy
+ * (a seeded world's build blocks it for many seconds), and the next phase() picks up from wherever they got to.
+ * Without one (the dev pages) setProgress places the bar.
+ */
 export class LoadingScreen {
   private readonly root: HTMLDivElement;
   private readonly fill: HTMLElement;
   private readonly label: HTMLElement;
+  private readonly left: HTMLElement;
 
   private flavour: number | undefined;
+  private clock: BootClock | null = null;
+  private run: BarRun | null = null;
+  private barAnim: Animation | null = null;
+  private leftAnim: Animation | null = null;
+  private overrunSaid = false;
+  /** Called once, when the timed load is over, with how long each phase took. */
+  onDone: ((observed: Record<string, number>) => void) | null = null;
 
   constructor(parent: HTMLElement, title = DEFAULT_TITLE) {
+    if (!document.getElementById('fs-loading-style')) el('style', undefined, document.head, LOADING_CSS).id = 'fs-loading-style';
     // A prehistoric era names itself (title, epoch) and rotates its own lines; the present day is as before.
     const e = era();
     const named = eraLoadingTitle(e, title);
-    this.root = el('div', 'loading', parent);
+    this.root = el('div', 'fs-loading', parent);
     el('div', 'title', this.root, named?.title ?? title);
     el('div', 'tag', this.root, named?.tag ?? 'Flight simulator');
     const track = el('div', 'track', this.root);
     this.fill = el('i', '', track);
-    this.label = el('div', 'label', this.root);
+    const under = el('div', 'under', this.root);
+    this.label = el('div', 'label', under);
+    this.left = el('div', 'left', under);
     const lines = named ? ERA_LOADING_LINES[e.id] : [];
     const tip = el('div', 'tip', this.root, named ? [e.blurb, ...lines][0] : LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)]);
     tip.setAttribute('aria-live', 'off');
@@ -51,14 +111,122 @@ export class LoadingScreen {
     }
   }
 
+  /** Run the bar and the countdown by `clock` from here on. */
+  timed(clock: BootClock): void {
+    this.clock = clock;
+    this.sync();
+  }
+
+  /** A phase of the timed load begins. */
+  phase(label: string): void {
+    this.root.classList.remove('hidden', 'done');
+    this.label.textContent = label;
+    if (!this.clock) return;
+    this.clock.begin(label, performance.now());
+    this.overrunSaid = false;
+    this.sync();
+  }
+
+  /** The text beside the countdown, within a phase. */
+  setLabel(label: string): void {
+    this.label.textContent = label;
+    const c = this.clock;
+    if (!c || this.overrunSaid) return;
+    const p = c.plan(performance.now());
+    if (p.overrunMs > OVERRUN_SAID_MS && p.remainingAfterMs < p.overrunMs) {
+      this.overrunSaid = true;
+      this.setLeft(['Taking longer than usual'], 0);
+    }
+  }
+
+  /**
+   * Resolves once the animations laid out so far are running on the compositor: wait for it before work that blocks
+   * the main thread, or they start only when it is over.
+   */
+  async settled(): Promise<void> {
+    await Promise.all([this.barAnim?.ready, this.leftAnim?.ready].map((r) => r?.catch(() => undefined)));
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  }
+
+  /** Where the bar is drawn now. */
+  private shown(now: number): number {
+    const r = this.run;
+    if (!r) return 0;
+    const t = now - r.t0;
+    if (t <= r.d1) return r.d1 > 0 ? r.f0 + ((r.f1 - r.f0) * t) / r.d1 : r.f1;
+    return r.d2 > 0 ? r.f1 + (r.f2 - r.f1) * Math.min(1, (t - r.d1) / r.d2) : r.f2;
+  }
+
+  /** Lay out the bar's and the countdown's motion from now to the end of the current phase. */
+  private sync(): void {
+    const c = this.clock;
+    if (!c) return;
+    const now = performance.now();
+    const p = c.plan(now);
+    // The bar never goes back: from where it is drawn, to the phase's end, then slowly on (a third of the way to
+    // full at most) for as long again should the phase overrun.
+    const f0 = Math.min(BAR_CAP, Math.max(this.shown(now), this.run ? 0 : p.fraction));
+    const f1 = Math.min(BAR_CAP, Math.max(f0, p.phaseEndFraction));
+    const f2 = Math.min(BAR_CAP, f1 + (1 - f1) / 3);
+    const d1 = p.phaseMs;
+    const d2 = Math.max(4000, p.phaseMs, 2 * p.remainingAfterMs);
+    this.run = { t0: now, f0, f1, d1, f2, d2 };
+    this.animateBar([
+      { transform: `scaleX(${f0})`, offset: 0 },
+      { transform: `scaleX(${f1})`, offset: d1 / (d1 + d2) },
+      { transform: `scaleX(${f2})`, offset: 1 },
+    ], d1 + d2);
+    // The countdown: one line per second from the time left now to the time left at the phase's end, stepped
+    // through over the phase; it rests on the last until the next phase lays out its own.
+    const from = Math.ceil(p.remainingMs / 1000);
+    const to = Math.ceil(p.remainingAfterMs / 1000);
+    const texts: string[] = [];
+    for (let s = from; s >= to && texts.length < 600; s--) texts.push(remainingText(s));
+    this.setLeft(texts, p.phaseMs);
+  }
+
+  private animateBar(frames: Keyframe[], ms: number): void {
+    this.barAnim?.cancel();
+    this.barAnim = null;
+    const last = frames[frames.length - 1].transform as string;
+    this.fill.style.transform = last;
+    if (ms > 0 && typeof this.fill.animate === 'function') this.barAnim = this.fill.animate(frames, { duration: ms, easing: 'linear' });
+  }
+
+  /** The countdown shows `texts` one after the other over `ms`, ending on the last. */
+  private setLeft(texts: string[], ms: number): void {
+    this.leftAnim?.cancel();
+    this.leftAnim = null;
+    const strip = document.createElement('div');
+    for (const t of texts) el('span', undefined, strip, t);
+    this.left.replaceChildren(strip);
+    const steps = texts.length - 1;
+    const end = `translateY(${-steps * LEFT_LINE_PX}px)`;
+    strip.style.transform = end;
+    if (steps > 0 && ms > 0 && typeof strip.animate === 'function') {
+      this.leftAnim = strip.animate([{ transform: 'translateY(0)' }, { transform: end }], { duration: ms, easing: `steps(${steps}, end)` });
+    }
+  }
+
   setProgress(fraction: number, label?: string): void {
     this.root.classList.remove('hidden', 'done');
-    this.fill.style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+    const f = Math.max(0, Math.min(1, fraction));
+    const from = this.shown(performance.now());
+    this.run = { t0: performance.now(), f0: from, f1: f, d1: 250, f2: f, d2: 0 };
+    this.animateBar([{ transform: `scaleX(${from})` }, { transform: `scaleX(${f})` }], 250);
     if (label !== undefined) this.label.textContent = label;
   }
 
   hide(): void {
     if (this.root.classList.contains('hidden')) return;
+    if (this.clock) {
+      const observed = this.clock.finish(performance.now());
+      this.clock = null;
+      this.setProgress(1);
+      this.setLeft([''], 0);
+      this.onDone?.(observed);
+      this.onDone = null;
+    }
     this.root.classList.add('done');
     if (this.flavour !== undefined) window.clearInterval(this.flavour);
     this.flavour = undefined;
@@ -69,6 +237,19 @@ export class LoadingScreen {
       this.root.style.pointerEvents = '';
     }, 650);
   }
+}
+
+let bootScreen: LoadingScreen | null = null;
+
+/** The loading screen main.ts put up before the Simulator existed: the UI takes it over instead of building its own. */
+export function setBootScreen(screen: LoadingScreen | null): void {
+  bootScreen = screen;
+}
+
+export function takeBootScreen(): LoadingScreen | null {
+  const s = bootScreen;
+  bootScreen = null;
+  return s;
 }
 
 export class Toasts {
