@@ -13,6 +13,7 @@ import { chooseEra } from './sim/eraChoice';
 import { browserStore } from './sim/resume';
 import { prepareSeededModel, rememberSeededModel } from './world/terrain/macroCache';
 import { providedSeededModel } from './world/terrain/heightfield';
+import { setStageCapture } from './world/terrain/buildStages';
 import { prestartPool } from './world/terrain/workerPool';
 import type { WorkerSetup } from './world/terrain/terrainWorker';
 import { prestartOrography } from './sim/weather/orographyPrefetch';
@@ -34,6 +35,8 @@ async function start(): Promise<void> {
     const code: string | null = import.meta.env.DEV
       ? await fetch('/__terrain-code', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null), () => null)
       : __TERRAIN_CODE__ || null;
+    // (This thread's build keeps the stages it works out, to be stored for later loads, when they can be keyed.)
+    setStageCapture(!!code && /^[0-9a-f]{20}$/.test(code));
     const prep = await prepareSeededModel(seed, chooseEra(params, store).id, new URLSearchParams(location.search).get('modelcache') !== '0', code && /^[0-9a-f]{20}$/.test(code) ? code : null);
     // (For the automation API and boot measurements.)
     (window as unknown as { __terrainModel?: unknown }).__terrainModel = { ...prep, totalMs: performance.now() - t0, stages: Object.keys(providedSeededModel()?.stages ?? {}) };

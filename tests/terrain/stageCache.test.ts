@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { airfields } from '../../src/world/airfields';
 import { setEra } from '../../src/world/era/eraState';
 import { hydrology, makeSample, provideSeededModel, sampleTerrain, seededModel, type SeededModel } from '../../src/world/terrain/heightfield';
-import { stageStats } from '../../src/world/terrain/buildStages';
+import { setStageCapture, stageStats } from '../../src/world/terrain/buildStages';
 import { setWorldSeed } from '../../src/world/worldSeed';
 
 /** FNV-1a over the bytes of numbers (as float64) and strings. */
@@ -90,6 +90,7 @@ function fingerprint(): Record<string, string> {
 const handed = (m: SeededModel | null): SeededModel => structuredClone(m!);
 
 function builds(seed: number, taken: string[][]): Record<string, string>[] {
+  setStageCapture(true);
   const ms: number[] = [];
   const build = (): void => {
     const t0 = performance.now();
@@ -119,6 +120,7 @@ function builds(seed: number, taken: string[][]): Record<string, string>[] {
 }
 
 afterAll(() => {
+  setStageCapture(false);
   provideSeededModel(null);
   setEra('present');
   setWorldSeed(0);

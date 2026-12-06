@@ -11,7 +11,13 @@
 
 export type StagePayloads = Record<string, { check: string; data: unknown }>;
 
-const IN_WORKER = typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== 'undefined';
+/** Whether a build keeps the stages it works out. Off unless asked for: the copies are hundreds of MB and seconds of
+ * work, wanted only where the model is stored for later loads (main.ts, with the cache's code hash known) - not in a
+ * worker (its model goes nowhere), not in the tests' builds. */
+let captureOn = false;
+export function setStageCapture(on: boolean): void {
+  captureOn = on;
+}
 let provided: StagePayloads | null = null;
 let captured: StagePayloads | null = null;
 /** The stages the last build took from a handed-over model, and those it worked out (boot measurements, tests). */
@@ -42,11 +48,11 @@ export function takeStage<T>(name: string, check: string): T | null {
   return structuredClone(p.data) as T;
 }
 
-/** Keep a stage's output as it stands now (copied: the build goes on writing on its arrays). Not in a worker: its
- * model goes nowhere (the main thread's is the one stored and handed on), and the copy is hundreds of MB. */
+/** Keep a stage's output as it stands now (copied: the build goes on writing on its arrays), where that was asked for
+ * (setStageCapture). */
 export function keepStage(name: string, check: string, data: unknown): void {
   stageStats.built.push(name);
-  if (captured && !IN_WORKER) captured[name] = { check, data: structuredClone(data) };
+  if (captured && captureOn) captured[name] = { check, data: structuredClone(data) };
 }
 
 /** A hash of a stage's inputs: numbers by their float64 bytes, arrays with their lengths, strings (FNV-1a, two lanes). */
