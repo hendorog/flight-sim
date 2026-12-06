@@ -14,6 +14,7 @@ import { browserStore } from './sim/resume';
 import { prepareSeededModel, rememberSeededModel } from './world/terrain/macroCache';
 
 async function start(): Promise<void> {
+  const tStart = performance.now();
   const params = parseParams(location.search);
   const store = browserStore();
   const seed = chooseSeed(params, store).seed;
@@ -29,7 +30,10 @@ async function start(): Promise<void> {
     console.info(`[boot] terrain model for seed ${seed}: ${prep.source}, ${Math.round(performance.now() - t0)} ms`);
     note.remove();
   }
+  const t1 = performance.now();
   const sim = new Simulator();
+  // (Boot measurements: when the script started and how long the constructor's world build took on this thread.)
+  (window as unknown as { __bootStart?: unknown }).__bootStart = { scriptAt: tStart, worldBuildMs: performance.now() - t1 };
   // (A stale cache entry was not used: store the cells the build worked out.)
   rememberSeededModel();
   await sim.boot();

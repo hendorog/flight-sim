@@ -367,6 +367,8 @@ export class Simulator {
       hold: (action, down, engine) => lateInput?.hold(action, down, engine),
     });
     const progress = async (f: number, label: string): Promise<void> => {
+      // (Boot measurements, scripts/load-time.mjs: when each phase began, ms since the page's navigation start.)
+      this.bootPhases.push({ label, at: performance.now() });
       ui.setLoadingProgress(f, label);
       await nextFrame();
     };
@@ -1220,6 +1222,8 @@ export class Simulator {
 
   /** Time the last shader warm-up took, ms (reported through __sim for profiling). */
   warmUpMs = 0;
+  /** When each boot phase began (its loading-screen label), ms since navigation start; the last entry is 'Ready'. */
+  readonly bootPhases: { label: string; at: number }[] = [];
 
   private wireEvents(): void {
     const { ctx, systems } = this;
@@ -1996,6 +2000,9 @@ export class Simulator {
         return depthModeOf(sim.ctx.renderer);
       },
       /** Duration of the last shader warm-up (boot or quality change), ms. */
+      get bootPhases() {
+        return sim.bootPhases;
+      },
       get warmUpMs() {
         return sim.warmUpMs;
       },
