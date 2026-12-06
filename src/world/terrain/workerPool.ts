@@ -18,7 +18,13 @@ export class WorkerPool {
   private disposed = false;
   private nextId = 1;
   /** Jobs each worker may hold at once (one running, one queued keeps them busy between messages). */
-  private readonly depth = 2;
+  private depth = 2;
+
+  /** How many jobs each worker may hold: 2 in flight (the nearest work first, frame by frame); more while the world
+   * loads and the main thread is busy for seconds at a time (TerrainSystem.init: everything wanted is built anyway). */
+  setDepth(depth: number): void {
+    this.depth = Math.max(1, Math.round(depth));
+  }
   /** Workers that have begun the last setup broadcast ('setupStart'), and who waits for all of them (whenStarted). */
   private started = 0;
   private startWaiters: (() => void)[] = [];

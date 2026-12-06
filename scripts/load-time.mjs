@@ -8,6 +8,7 @@
 //   --dist    serve the production build (run `npm run build` first) instead of the dev server
 //   --profile CPU-profile the page's main thread over the last run's boot: functions by self and inclusive time,
 //             all of it and from the 'Terrain' phase on
+//   --shot    save a screenshot of each run as <path>-<run>.png (cold and warm loads of one view can be compared)
 //   --cold    a fresh browser profile each run (no IndexedDB terrain model, no HTTP cache); default: the first run
 //             is cold and the later ones reuse the profile (warm)
 // Prints one line per run and the phase table of the last run.
@@ -74,6 +75,7 @@ try {
       report(r.boot.scriptAt, r.phases[0].at, 'the world build (script start to the first boot phase)');
       report(terrainAt, afterTerrain, 'the Terrain phase');
     }
+    if (flags.shot) { await new Promise((res) => setTimeout(res, 2500)); await p.screenshot({ path: `${flags.shot}-${run + 1}.png` }); }
     const flyable = r.phases.at(-1).at;
     console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
     last = r;

@@ -28,7 +28,7 @@ import { rillsOn } from './rillShader';
 import { setTownSite, townSite } from './townMask';
 import { era, isPresent } from '../era/eraState';
 import { catchmentFlow, FLOW_MAP_HALF_M } from './catchmentFlow';
-import { createDamSpillwayRigs, createDamTailChannelGeometries, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
+import { createDamSpillwayRigs, createDamTailChannelGeometries, createFallGeometries, createReservoirGeometries, createRiverGeometry, riverNetworkGeometrySteps, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
 import { defaultPoolSize, takePrestartedPool, WorkerPool } from './workerPool';
 import { setDamTailChannels } from './damTailChannel';
 
@@ -50,6 +50,9 @@ const PRESETS: Record<QualityLevel, QualityPreset> = {
 
 /** Size of a level-0 tile, m (2 m vertex spacing at grid 64). */
 const LEAF_SIZE = 128;
+/** Jobs a worker may hold while the world loads (WorkerPool.setDepth): enough to keep it busy through the main
+ * thread's seconds of water building. */
+const PRELOAD_DEPTH = 48;
 /** Root tiles are 131 km across. */
 const ROOT_LEVEL = 10;
 /** Terrain is drawn to this distance, m. */
@@ -207,15 +210,32 @@ export class TerrainSystem implements Subsystem {
       ? { ...this.waterUniforms, uFlowMap: { value: catchmentFlow.texture }, uDamFlow: this.damFlowUniform }
       : this.waterUniforms;
     this.riverMaterial = createWaterMaterial(this.textures.noise, flowUniforms, true);
+    // The first tiles are asked for now, many to a worker: the workers build them while this thread lays out the
+    // rivers' ribbons and the rest of the water below (seconds, in a seeded world), instead of waiting for it.
+    this.applyQuality(ctx.quality);
+    this.pool.setDepth(PRELOAD_DEPTH);
+    this.updateView(ctx.camera, 1);
+    this.select();
+    this.request();
     this.river = new THREE.Mesh(createRiverGeometry(), this.riverMaterial);
     this.river.name = 'river';
     this.waterGroup.add(this.river);
     // A seeded world's other rivers (riverNetwork.ts), in chunks the renderer can cull.
-    for (const g of createRiverNetworkGeometries(this.smallRibbons)) {
+    // (Chunk by chunk, the tiles pumped in between: the workers build tiles while the ribbons are laid out.)
+    let pumped = performance.now();
+    for (const g of riverNetworkGeometrySteps(this.smallRibbons)) {
       const m = new THREE.Mesh(g, this.riverMaterial);
       m.name = 'river-network';
       this.riverNetwork.push(m);
       this.waterGroup.add(m);
+      if (performance.now() - pumped < 40) continue;
+      // Let the workers' finished tiles in, take them, and ask for the ones they make wanted.
+      await new Promise<void>((r) => setTimeout(r, 0));
+      this.integrate(Infinity, Infinity);
+      this.uploader?.flush();
+      this.select();
+      this.request();
+      pumped = performance.now();
     }
     // Its falls, drawn after the rivers they pour into; the spray last, over them.
     const fallGeo = createFallGeometries();
@@ -285,6 +305,7 @@ export class TerrainSystem implements Subsystem {
     }
     this.initTiming.vegetation = lap();
     await this.preload(ctx.camera);
+    this.pool.setDepth(2);
     this.initTiming.tiles = lap();
     this.initTiming.tilesBuilt = this.nodes.size;
     if (this.vegetation) await this.vegetation.preload(ctx);
