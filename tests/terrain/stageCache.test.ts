@@ -130,7 +130,6 @@ describe('a seeded world from a handed-over model is the world built from scratc
   for (const [seed, eraId] of cases) {
     it(`seed ${seed}, ${eraId}`, { timeout: 900_000 }, () => {
       setEra(eraId);
-      const rivers0 = 0;
       const taken: string[][] = [];
       const [fresh, second, third] = builds(seed, taken);
       const differs = (a: Record<string, string>): string[] => Object.keys(fresh).filter((k) => a[k] !== fresh[k]);
@@ -146,7 +145,7 @@ describe('a seeded world from a handed-over model is the world built from scratc
           for (const f of d) kinds[['ground', 'standing', 'river', 'riverDist'][f - 3]] = (kinds[['ground', 'standing', 'river', 'riverDist'][f - 3]] ?? 0) + 1;
           if (shown++ < 8) (globalThis as unknown as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nSTAGEPT line ${A[q]} i ${A[q + 1]} k ${A[q + 2]}: ${A.slice(q + 3, q + 7)} vs ${B.slice(q + 3, q + 7)}`);
         }
-        (globalThis as unknown as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nSTAGEPTS ${total} of ${A.length / 7} points differ: ${JSON.stringify(kinds)}; lines ${rivers0}\n`);
+        (globalThis as unknown as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nSTAGEPTS ${total} of ${A.length / 7} points differ: ${JSON.stringify(kinds)}\n`);
       }
       expect(Object.keys(fresh).length).toBeGreaterThan(5);
       expect(second).toEqual(fresh);

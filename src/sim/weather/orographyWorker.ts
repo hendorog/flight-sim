@@ -21,7 +21,7 @@ self.onmessage = (e: MessageEvent<OrographyJob | WorkerSetup>) => {
     (self as unknown as Worker).postMessage({ kind: 'setupStart' });
     setEra(m.era);
     setSnowShift(m.snowShift ?? 0);
-    provideSeededModel(m.model ?? null);
+    if (!m.sameWorld) provideSeededModel(m.model ?? null);
     setWorldSeed(m.seed);
     setTownSite(m.town);
     return;

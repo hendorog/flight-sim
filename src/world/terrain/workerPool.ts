@@ -92,9 +92,15 @@ export class WorkerPool {
 
   /** Send shared settings to every worker; messages are ordered, so later jobs see them. */
   broadcast(setup: WorkerSetup): void {
+    // A setup for the world the workers were last set up for (the full one after main.ts's early one: the same seed,
+    // era and snow line) goes without the model: they have it, and copying it to each again is not free. The whole
+    // setup is kept for a worker respawned later.
+    const last = this.lastSetup;
+    const same = !!last && last.seed === setup.seed && last.era === setup.era && (last.snowShift ?? 0) === (setup.snowShift ?? 0);
     this.lastSetup = setup;
     this.started = 0;
-    for (const w of this.workers) w.postMessage(setup);
+    const message: WorkerSetup = same ? { ...setup, model: null, sameWorld: true } : setup;
+    for (const w of this.workers) w.postMessage(message);
   }
 
   /** Run a job on the least loaded worker, or on worker `prefer` (negative: from the last) while it has a free slot (a job that reuses what that

@@ -1248,15 +1248,14 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     const P = pre[li];
     chanCheck.arr(a.north).arr(a.east).arr(a.s).arr(a.area).arr(a.level).arr(a.halfWidth).arr(a.belt).arr(a.wavelength).arr(a.floodplain).arr(a.influence).arr(a.ground).arr(a.gapR).arr(a.gapL).arr(P.level).arr(P.wet).arr(P.pinned).arr(P.poolOf).num(lines[li].joins);
   }
-  const chanStage = takeStage<{ rivers: typeof rivers; oxbows: typeof oxbows; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number }; roomAx: typeof roomAx; lawAx: typeof lawAx; floorAx: typeof floorAx }>('riverChannels', chanCheck.value);
+  const chanStage = takeStage<{ rivers: typeof rivers; oxbows: typeof oxbows; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number }; floorAx: typeof floorAx }>('riverChannels', chanCheck.value);
   const tChan0 = performance.now();
   if (chanStage) {
     rivers.push(...chanStage.rivers);
     oxbows.push(...chanStage.oxbows);
     chanStage.room.forEach((room, li) => { if (room) lineRoom[li] = room; });
-    // (What laying each river left for the valleys' floors and the streams' routing: layRiver.)
-    chanStage.roomAx.forEach((v, li) => (roomAx[li] = v));
-    chanStage.lawAx.forEach((v, li) => (lawAx[li] = v));
+    // (What laying each river left for the valleys' floors and the streams' routing: layRiver's floorAx. Its roomAx
+    // and lawAx are read in this stage alone.)
     chanStage.floorAx.forEach((v, li) => (floorAx[li] = v));
     endTrims.n = chanStage.trims.n;
     endTrims.m = chanStage.trims.m;
@@ -1403,7 +1402,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     rivers.push({ north: Float64Array.from(north), east: Float64Array.from(east), level, halfWidth, s, valleyS: Float64Array.from(valleyS) });
     levelProbe.on?.('chan', li, rivers[li]);
   }
-  keepStage('riverChannels', chanCheck.value, { rivers, oxbows, room: lines.map((_, li) => lineRoom[li] ?? null), trims: { n: endTrims.n, m: endTrims.m }, roomAx, lawAx, floorAx });
+  keepStage('riverChannels', chanCheck.value, { rivers, oxbows, room: lines.map((_, li) => lineRoom[li] ?? null), trims: { n: endTrims.n, m: endTrims.m }, floorAx });
   }
 
   formMs.chan = performance.now() - tChan0;
@@ -1519,7 +1518,32 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   tPhase.push(performance.now());
   const route = (pn: number, pe: number): number => carvedGround(smoothGround(pn, pe), pn, pe);
   const netMs = { refine: 0, shape: 0, pitch: 0, flow: 0, index: 0 };
-  const traced = traceStreams({ d, mask, route, smooth: smoothGround, carve: carvedGround, raster: streamRaster?.() ?? null, rivers, riverPools, pinned });
+  // (The trace is a stage of the build, buildStages.ts: it reads the rivers, the lakes and the routed ground, and
+  // leaves the streams, where each river's water starts, its report - and the ponds it filled, which it adds to the
+  // lakes as it goes: those are kept in order and added again when the stage is taken.)
+  const traceCheck = new StageCheck().num(nR).arr(riverPools).arr(streamRaster?.() ?? null).num(mask.pools.length);
+  for (const pool of mask.pools) traceCheck.num(pool.level);
+  for (const r of rivers) traceCheck.arr(r.north).arr(r.east).arr(r.s).arr(r.level).arr(r.halfWidth);
+  type TraceStage = { traced: ReturnType<typeof traceStreams>; ponds: Array<[number[], number[], number, number]> };
+  const traceStage = takeStage<TraceStage>('streamTrace', traceCheck.value);
+  let traced: ReturnType<typeof traceStreams>;
+  if (traceStage) {
+    for (const pond of traceStage.ponds) mask.addPond(...pond);
+    traced = traceStage.traced;
+  } else {
+    const ponds: TraceStage['ponds'] = [];
+    const addPond = mask.addPond;
+    mask.addPond = (points, ground, level, spill) => {
+      ponds.push([Array.from(points), Array.from(ground), level, spill]);
+      return addPond.call(mask, points, ground, level, spill);
+    };
+    try {
+      traced = traceStreams({ d, mask, route, smooth: smoothGround, carve: carvedGround, raster: streamRaster?.() ?? null, rivers, riverPools, pinned });
+    } finally {
+      mask.addPond = addPond;
+    }
+    keepStage('streamTrace', traceCheck.value, { traced, ponds } satisfies TraceStage);
+  }
   // A river whose head is in no lake begins where its water does: where the first stream (a feeder, streams.ts
   // feedHeads) or lattice tributary joins it, when that is within FEED_JOIN of the head - no trickle runs on above it.
   {

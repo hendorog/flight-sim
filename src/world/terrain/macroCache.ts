@@ -26,6 +26,10 @@ export interface ModelPrep {
 }
 export let modelPrep: ModelPrep = { seed: 0, source: 'none', ms: 0 };
 
+/** How many worlds keep their build stages in the cache (each some hundreds of MB). */
+const STAGE_SEEDS = 3;
+/** The id of the list of the entries that hold stages, newest first. */
+const STAGE_LIST = 'stage-list';
 const DB_NAME = 'fs-terrain-model';
 const STORE = 'models';
 /** The key the cache entry handed over was stored under (rememberSeededModel writes when the build's differs). */
@@ -219,7 +223,18 @@ async function writeCached(m: SeededModel): Promise<void> {
         ...(ln ? { lines: { start: ln.start.buffer as ArrayBuffer, north: ln.north.buffer as ArrayBuffer, east: ln.east.buffer as ArrayBuffer, half: ln.half.buffer as ArrayBuffer, cap: ln.cap.buffer as ArrayBuffer, ...(ln.level ? { level: ln.level.buffer as ArrayBuffer } : {}) } } : {}),
       };
     }
-    tx.objectStore(STORE).put(entry);
+    const store = tx.objectStore(STORE);
+    store.put(entry);
+    // The stages are hundreds of MB a world: only the STAGE_SEEDS worlds stored last are kept (a small list of them is
+    // kept beside the entries; an older world's whole entry goes, and its next load works it out again).
+    if (entry.stages) {
+      const list = store.get(STAGE_LIST);
+      list.onsuccess = () => {
+        const ids = [entry.id, ...(((list.result as { ids?: string[] } | undefined)?.ids ?? []).filter((id) => id !== entry.id))];
+        for (const old of ids.slice(STAGE_SEEDS)) store.delete(old);
+        store.put({ id: STAGE_LIST, ids: ids.slice(0, STAGE_SEEDS) });
+      };
+    }
     tx.oncomplete = () => db.close();
     tx.onerror = () => db.close();
   } catch {
