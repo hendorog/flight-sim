@@ -27,6 +27,7 @@ import { era, isPresent } from '../era/eraState';
 import { LAYER, LAYER_ROUGHNESS } from './textures';
 import { worldSeed } from '../worldSeed';
 import { reservoirLevelAt } from './corridorMask';
+import { damTailChannelFor, damToeU, inDamTailChannel, TAIL_WATER_DEPTH } from './damTailChannel';
 import { damWallCenterU, reservoirGridU, type HydroDamSite } from '../airport/hydroDamPlan';
 import { catchmentFlow, FLOW_MAP_HALF_M, FLOW_RATIO_MAX, neutralFlowMapTexture, type DamFlowState } from './catchmentFlow';
 
@@ -1487,6 +1488,8 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
   const mask = hydrology.lakeMask;
   const inLake = (n: number, e: number): boolean => {
     if (reservoirLevelAt(n, e) > -Infinity) return true;
+    // (A dam's concreted tail channel holds its own water: the river begins at its end sill.)
+    if (inDamTailChannel(n, e)) return true;
     if (mask) return mask.at(n, e) > -Infinity;
     for (const l of lakes) {
       if ((n - l.north) ** 2 + (e - l.east) ** 2 > l.bound * l.bound) continue;
@@ -1835,6 +1838,53 @@ export function createReservoirGeometries(dams: ReadonlyArray<HydroDamSite>): TH
   return out;
 }
 
+/**
+ * The standing deep water of each dam's concreted tail channel (damTailChannel.ts), for `TerrainSystem.waterMaterial`:
+ * a strip along the channel from under the wall to the end sill, wall to wall, at the channel's level.
+ */
+export function createDamTailChannelGeometries(dams: ReadonlyArray<HydroDamSite>): THREE.BufferGeometry[] {
+  const freeze = waterFreezes();
+  const out: THREE.BufferGeometry[] = [];
+  for (const dam of dams) {
+    const c = damTailChannelFor(dam);
+    const n = c.north.length;
+    const nQ = 5;
+    const pos = new Float32Array(n * nQ * 3);
+    const nrm = new Float32Array(n * nQ * 3);
+    const depth = new Float32Array(n * nQ).fill(TAIL_WATER_DEPTH);
+    for (let i = 0; i < n; i++) {
+      // Across the channel at each point: square to the mean of the two segments meeting there.
+      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+      const tn = c.north[b] - c.north[a], te = c.east[b] - c.east[a];
+      const len = Math.hypot(tn, te) || 1;
+      for (let q = 0; q < nQ; q++) {
+        const v = ((2 * q) / (nQ - 1) - 1) * (c.halfWidth + 0.4);
+        const k = (i * nQ + q) * 3;
+        pos[k] = c.east[i] + (tn / len) * v;
+        pos[k + 1] = c.level;
+        pos[k + 2] = -(c.north[i] - (te / len) * v);
+        nrm[k + 1] = 1;
+      }
+    }
+    const tris: number[] = [];
+    for (let i = 0; i < n - 1; i++) {
+      for (let q = 0; q < nQ - 1; q++) {
+        const a = i * nQ + q, e = a + nQ;
+        tris.push(a, a + 1, e + 1, a, e + 1, e);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    geo.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
+    if (freeze) geo.setAttribute('aIceShape', new THREE.BufferAttribute(new Uint8Array(n * nQ).fill(128), 1, true));
+    geo.setIndex(tris);
+    geo.computeBoundingSphere();
+    out.push(geo);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------ hydro dam spillway & tailrace
 
 export interface DamSpillwayRig {
@@ -1922,7 +1972,9 @@ export function createDamSpillwayRigs(
     const dnSlope = dam.kind === 'arch' ? 0.25 : 0.70;
     const uCrown = damWallCenterU(dam.leftSpan, dam.rightSpan, dam.archSagitta, 0);
     const toeU = dam.kind === 'arch' ? uCrown + crestHalfT + 0.24 * dam.wallHeight + 6 : crestHalfT + 0.68 * dam.wallHeight + 4;
-    const tailY = dam.tailwaterElevation;
+    // The chute and the draft tubes drop into the tail channel's water (damTailChannel.ts), not onto the river.
+    const channel = damTailChannelFor(dam);
+    const tailY = channel.level - 0.3;
     const drop = Math.max(4, sillY - tailY);
 
     const uSpill = { value: new THREE.Vector4(0, 0.64, -0.3, drop) };
@@ -2056,6 +2108,39 @@ export function createDamSpillwayRigs(
           tailBuf.depth.push(Math.max(-0.1, rim));
           tailBuf.info.push(-z * trHalfW, tp * 28.0, trHalfW);
           tailBuf.tan.push(de, -dn);
+          tailBuf.fall.push(1, 9, 3.8, 0);
+        }
+      }
+      for (let p = 0; p < nP - 1; p++) {
+        for (let q = 0; q < nQ - 1; q++) {
+          const a = first + p * nQ + q;
+          const d = a + nQ;
+          tailBuf.idx.push(a, d, a + 1, a + 1, d, d + 1);
+        }
+      }
+    }
+
+    // 2b. The tail channel's end sill: its water slides over the sill down to the river's own (`tailMat`: white water).
+    {
+      const c = channel;
+      const last = c.north.length - 1;
+      const an = c.north[last] - c.north[last - 1], ae = c.east[last] - c.east[last - 1];
+      const len = Math.hypot(an, ae) || 1;
+      const fn = an / len, fe = ae / len;
+      const reach = Math.max(7, 3.5 * (c.level - c.outletLevel));
+      const nP = 6, nQ = 9;
+      const first = tailBuf.pos.length / 3;
+      for (let p = 0; p < nP; p++) {
+        const tp = p / (nP - 1);
+        const y = c.level + 0.03 - (c.level - c.outletLevel - 0.08) * Math.min(1, tp * 1.5) ** 2;
+        for (let q = 0; q < nQ; q++) {
+          const z = (2 * q) / (nQ - 1) - 1;
+          const north = c.north[last] + fn * (tp * reach - 0.6) - fe * z * c.halfWidth;
+          const east = c.east[last] + fe * (tp * reach - 0.6) + fn * z * c.halfWidth;
+          tailBuf.pos.push(east, y, -north);
+          tailBuf.depth.push(Math.max(-0.1, (1 - 0.55 * tp) * (1 - z ** 8)));
+          tailBuf.info.push(-z * c.halfWidth, tp * reach, c.halfWidth);
+          tailBuf.tan.push(fe, -fn);
           tailBuf.fall.push(1, 9, 3.8, 0);
         }
       }

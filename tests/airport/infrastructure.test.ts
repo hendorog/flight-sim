@@ -22,7 +22,8 @@ import {
   setCorridorClearings,
 } from '../../src/world/terrain/corridorMask';
 import { buildTreeCell, TREE_STRIDE, WALL_STRIDE } from '../../src/world/terrain/vegetation/placement';
-import { createReservoirGeometries } from '../../src/world/terrain/water';
+import { createDamTailChannelGeometries, createReservoirGeometries } from '../../src/world/terrain/water';
+import { damTailChannelFor, inDamTailChannel, setDamTailChannels } from '../../src/world/terrain/damTailChannel';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -270,6 +271,34 @@ describe('algorithmic power pylons and radio masts across world seeds', () => {
           expect(Math.hypot(firstPylon.north - hydroSub.north, firstPylon.east - hydroSub.east)).toBeLessThan(85);
           expect(plan.spans.some((sp) => sp.from === conn!.pylon || sp.to === conn!.pylon)).toBe(true);
         });
+
+        // Each dam's concreted tail channel (terrain/damTailChannel.ts): from the wall down the river's own course, its
+        // deep water over the river's level, and no river ribbon point inside it (the river begins at its end sill).
+        setDamTailChannels(plan.dams);
+        const tailGeos = createDamTailChannelGeometries(plan.dams);
+        expect(tailGeos).toHaveLength(plan.dams.length);
+        plan.dams.forEach((dam, di) => {
+          const c = damTailChannelFor(dam);
+          const len = c.s[c.s.length - 1];
+          expect(len).toBeGreaterThanOrEqual(100);
+          expect(len).toBeLessThanOrEqual(420);
+          expect(c.halfWidth).toBeGreaterThanOrEqual(dam.spillHalfWidth + 5);
+          expect(c.halfWidth).toBeLessThanOrEqual(60);
+          expect(c.level).toBeGreaterThan(c.outletLevel);
+          expect(c.level - c.outletLevel).toBeLessThan(12);
+          expect(c.level).toBeLessThan(dam.waterLevel - 10);
+          // It runs downstream of the wall.
+          const last = c.north.length - 1;
+          expect((c.north[last] - dam.north) * Math.cos(dam.heading) + (c.east[last] - dam.east) * Math.sin(dam.heading)).toBeGreaterThan(60);
+          // Its middle is in, its end sill's point and a point well off to the side are not.
+          const mid = Math.floor(last / 2);
+          expect(inDamTailChannel(c.north[mid], c.east[mid])).toBe(true);
+          expect(inDamTailChannel(c.north[last], c.east[last])).toBe(false);
+          expect(inDamTailChannel(c.north[mid] + 400, c.east[mid] + 400)).toBe(false);
+          const pos = tailGeos[di].attributes.position as THREE.BufferAttribute;
+          for (let v = 0; v < pos.count; v++) expect(pos.getY(v)).toBeCloseTo(c.level, 3);
+        });
+        setDamTailChannels([]);
 
         // Verify physical valley & reservoir invariants and 3D reservoir water mesh generation.
         const resGeos = createReservoirGeometries(plan.dams);

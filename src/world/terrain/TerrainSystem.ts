@@ -28,8 +28,9 @@ import { rillsOn } from './rillShader';
 import { setTownSite, townSite } from './townMask';
 import { era, isPresent } from '../era/eraState';
 import { catchmentFlow, FLOW_MAP_HALF_M } from './catchmentFlow';
-import { createDamSpillwayRigs, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
-import { WorkerPool } from './workerPool';
+import { createDamSpillwayRigs, createDamTailChannelGeometries, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
+import { defaultPoolSize, takePrestartedPool, WorkerPool } from './workerPool';
+import { setDamTailChannels } from './damTailChannel';
 
 interface QualityPreset {
   grid: number;
@@ -94,6 +95,8 @@ export class TerrainSystem implements Subsystem {
   private readonly fallMaterials: THREE.Material[] = [];
   /** Impounded hydro-dam reservoir lakes (present day, where narrow gorges with large catchments were dammed). */
   private readonly reservoirs: THREE.Mesh[] = [];
+  /** The dams' tail channels' water (damTailChannel.ts): not moved with the reservoirs' level. */
+  private readonly tailChannels: THREE.Mesh[] = [];
   /** Animated hydro-dam spillway chutes, hydraulic-jump aprons, mist plumes, and powerhouse tailraces. */
   private readonly spillways: DamSpillwayRig[] = [];
   private readonly damFlowUniform = { value: new THREE.Vector4(1, 1, FLOW_MAP_HALF_M, 0) };
@@ -168,11 +171,9 @@ export class TerrainSystem implements Subsystem {
       t0 = t;
       return Math.round(d);
     };
-    const threads = navigator.hardwareConcurrency || 4;
-    // A seeded world builds the full river/hillslope network in every tile worker (~600-900 MB per worker): capping the
-    // default pool at 4 workers avoids exhausting browser tab memory and L3 cache bandwidth across 8 simultaneous builds.
-    const maxWorkers = worldSeed() !== 0 ? 4 : 8;
-    this.pool = new WorkerPool(this.options.workers ?? Math.min(maxWorkers, Math.max(2, threads - 2)));
+    // (A seeded world's pool was started by main.ts, already building its copies of the world: workerPool.ts.)
+    const size = this.options.workers ?? defaultPoolSize(worldSeed() !== 0);
+    this.pool = takePrestartedPool(size) ?? new WorkerPool(size);
     // Keep woodland and crop fields off the valley town (the airport module builds it on the site
     // findTownSite picks for this terrain); the workers need it before their first job.
     // (Not in an era without the town, whatever the option says.)
@@ -185,6 +186,8 @@ export class TerrainSystem implements Subsystem {
       setCorridorClearings(null);
     }
     catchmentFlow.configureWorld(infraPlan?.dams ?? []);
+    // (The dams' tail channels, before the river ribbons are built: the ribbons stop at their end sills.)
+    setDamTailChannels(infraPlan?.dams ?? []);
     this.pool.broadcast({
       kind: 'setup',
       town: townSite(),
@@ -235,6 +238,12 @@ export class TerrainSystem implements Subsystem {
         const m = new THREE.Mesh(g, this.waterMaterial);
         m.name = 'hydro-reservoir';
         this.reservoirs.push(m);
+        this.waterGroup.add(m);
+      }
+      for (const g of createDamTailChannelGeometries(infraPlan.dams)) {
+        const m = new THREE.Mesh(g, this.waterMaterial);
+        m.name = 'hydro-tail-channel';
+        this.tailChannels.push(m);
         this.waterGroup.add(m);
       }
       for (const rig of createDamSpillwayRigs(infraPlan.dams, this.textures.noise, this.waterUniforms)) {
@@ -369,6 +378,8 @@ export class TerrainSystem implements Subsystem {
     this.fallMaterials.length = 0;
     for (const m of this.reservoirs) m.geometry.dispose();
     this.reservoirs.length = 0;
+    for (const m of this.tailChannels) m.geometry.dispose();
+    this.tailChannels.length = 0;
     for (const s of this.spillways) s.dispose();
     this.spillways.length = 0;
     this.root.removeFromParent();

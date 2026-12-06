@@ -356,15 +356,15 @@ describe('landings with the C172S damage limits', () => {
       const r = land(sink, 6 * DEG);
       results[`mainFirst${sink}`] = `${r.nose}/${r.main} ${r.crash || 'no crash'}`;
     }
-    for (const sink of [2, 2.5, 3.5, 4.5]) {
+    for (const sink of [2, 2.5, 3.5, 4.5, 5.5, 6.5]) {
       const r = land(sink, 0);
       results[`flat${sink}`] = `${r.nose}/${r.main} ${r.crash || 'no crash'}`;
     }
     report('landings (nose/main status)', results);
-    // Firm landings: nothing. A flat 2 m/s arrival is hard on the nose leg (an inspection).
+    // Firm landings: nothing. A flat 2.5 m/s arrival is hard on the nose leg (an inspection).
     expect(land(2, 6 * DEG).events).toEqual([]);
-    expect(land(1.5, 0).events).toEqual([]);
-    expect(land(2, 0).events).toEqual(['Hard landing: inspection required']);
+    expect(land(2, 0).events).toEqual([]);
+    expect(land(2.5, 0).events).toEqual(['Hard landing: inspection required']);
     // Mains-first at 4.5 m/s: the mains are hard but not bent.
     expect(land(4.5, 6 * DEG).main).toBe('hard');
     // The mains are strong (owner): still only hard at 6 m/s at this weight; 6.5 m/s bends them, not collapsed; no crash.
@@ -372,8 +372,9 @@ describe('landings with the C172S damage limits', () => {
     const bent = land(6.5, 6 * DEG);
     expect(bent.main).toBe('bent');
     expect(bent.crash).toBe('');
-    // Flat at 4.5 m/s: the nose folds, damage and not a crash.
-    const flat = land(4.5, 0);
+    // Flat at 4.5 m/s the nose leg bottoms; at 5.5 m/s it folds, damage and not a crash.
+    expect(land(4.5, 0).nose).toBe('bottomed');
+    const flat = land(5.5, 0);
     expect(flat.nose).toBe('collapsed');
     expect(flat.crash).toBe('');
     expect(flat.events).toContain('Nose gear collapsed');

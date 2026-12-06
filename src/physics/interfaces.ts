@@ -333,6 +333,8 @@ export interface AircraftFlightModel extends FlightModel {
   captureDamage(): import('./damage').DamageState | null;
   /** Put a captured landing-damage record back. Call it AFTER setKinematics(), which clears the damage. */
   restoreDamage(s: import('./damage').DamageState): void;
+  /** Repair in place: landing damage cleared, seized engines freed; on the ground stood back on its wheels at rest. Null: nothing to repair. */
+  repair(): 'air' | 'ground' | null;
   captureSystems(): SystemsSnapshot;
   /** `dynamicPressure`: for setting the surfaces immediately, Pa (today: 0.5 rho |v|^2 of the saved velocity). */
   restoreSystems(s: SystemsSnapshot, controls: ControlInputs, dynamicPressure: number): void;

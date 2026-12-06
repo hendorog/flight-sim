@@ -1044,6 +1044,35 @@ export class BladeElementFlightModel implements AircraftFlightModel, TrimPlant {
     this.seizeStopped();
   }
 
+  /**
+   * Repair the aircraft where it is, the flight otherwise as it stands (AircraftFlightModel.repair): the landing
+   * damage cleared, every seized engine freed (stopped ones stay stopped: the pilot restarts them). In the air nothing
+   * else changes. On or near the ground it is stood back on its wheels at rest, heading kept, gear down: a folded leg
+   * given its spring back under a moving, tilted aircraft would throw it. Returns which, or null where there is
+   * nothing to repair (no damage limits, crashed, or no damage).
+   */
+  repair(): 'air' | 'ground' | null {
+    const s = this.state;
+    if (!this.propPower || s.crashed || !s.damage || s.damage.events.length === 0) return null;
+    const grounded = s.onGround || s.wheels.some((w) => w.onGround) || s.altitudeAGL < this.definition.geometry.restHeight + 1;
+    if (!grounded) {
+      this.gear.reset();
+      this.clearDamage();
+      return 'air';
+    }
+    this.retract?.reset(true);
+    if (this.retract) this.publishGear();
+    const pose = this.gear.restingPose(this.mp.mass, this.mp.cgOffset);
+    const ground = this.env ? this.env.groundElevation(s.position.x, s.position.y) : this.groundElevation;
+    this.setKinematics({
+      position: { x: s.position.x, y: s.position.y, z: -(ground + pose.height) },
+      orientation: quat.fromEuler(0, pose.pitch, s.heading),
+      velocity: v3.zero(),
+      angularVelocity: v3.zero(),
+    });
+    return 'ground';
+  }
+
   /** No damage: the record cleared and every seized engine free (it is still at rest). */
   private clearDamage(): void {
     this.damagePublished = 0;

@@ -180,13 +180,23 @@ per item, a DAMAGE list in the flight-cues box (one line per item, the latest), 
 cockpit annunciators (amber for damage, red with the restart key once disabled; none for an inspection note
 alone). A collapsed leg is drawn folded (its wheel reports at least its fold, and never sits below the ground the
 aircraft rests on); a stopped propeller stands still. Disabling damage plays the crash sound at a lower level, as
-does a propeller tip strike. Restart (menu or Shift+R) clears it, like any new flight. The resume snapshot carries
+does a propeller tip strike. Shift+Backspace (or the menu's Repair aircraft) repairs it where it is without a restart: on the ground it is stood back on its wheels at rest, in the air the flight goes on; seized engines are freed but stay stopped, hail damage goes too; not in a lesson, and a Career job still charges the repair. Restart (menu or Shift+R) clears it, like any new flight. The resume snapshot carries
 it (`damage.landing`, beside the hail damage; no schema change, an older snapshot loads undamaged): a resumed flight
 comes back with its folded legs, bent legs and seized engines, and its items listed, but no new toasts. The hot swap
 is refused while the aircraft is disabled, as after a crash (the switch reloads instead); lesser damage does not
 cross a switch (the new type is undamaged, as with hail). In a lesson, damage fails the landing's "Landing without
 damage" row and disabling damage ends the lesson as a crash does (a dual lesson on its own crash panel); in the
 Career it is priced at settlement ([career.md](career.md), "Settlement").
+
+**Instant replay** (`src/sim/replay.ts`, Shift+P, the menu's Flight tab, the crash dialog's "Watch replay"): the last
+90 s of the flight as drawn, sampled at 30 Hz into a ring of state copies (`FlightRecorder`), played back from 20 s
+before now. The simulation is held and nothing of the flight changes: the recorded state is written over the drawn
+state only (`SimPhysics.renderState`), so the aircraft, the cameras, the panel and the sound follow the recording and
+Escape puts the present back exactly. Space plays / pauses, Left / Right scrub 2 s (10 s with Shift), `,` `.` step the
+speed (1/4x to 2x), C changes the view (it starts in the chase view from the cockpit); every other key is swallowed.
+Traffic, weather and the time of day stand still during a replay, and a restart or an aircraft switch clears the
+recording. `node scripts/replay-check.mjs` checks it in the real app; `tests/sim/replay.test.ts` the recorder.
+
 
 ## Ground rolling resistance
 

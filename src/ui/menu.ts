@@ -320,6 +320,12 @@ export class PauseMenu {
     const p = this.page(card, 'Flight', 'Resume, or start again from one of the scenarios below.');
     this.buildChooser(p);
     this.buildWorld(p);
+    const repair = el('button', '', p, 'Repair aircraft · Shift+Backspace');
+    repair.title = 'Clear landing and hail damage where the aircraft is, without restarting the scenario';
+    repair.addEventListener('click', () => { if (this.host.ctx.commands.repair?.()) this.host.close(); });
+    const replay = el('button', '', p, 'Instant replay · Shift+P');
+    replay.title = 'Watch the last 90 seconds of the flight again; the flight itself is held and unchanged';
+    replay.addEventListener('click', () => this.host.ctx.commands.replay?.());
     const checklist = el('button', '', p, 'Open aircraft checklist · F');
     checklist.addEventListener('click', () => { this.host.close(); this.host.showChecklist?.(); });
     const schoolRow = el('div', 'chips', p);

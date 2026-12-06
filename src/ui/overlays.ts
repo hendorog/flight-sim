@@ -156,10 +156,12 @@ export class CrashDialog {
     return !this.root.classList.contains('hidden');
   }
 
-  /** The generic dialog: restart the scenario (Enter, R, Shift+R) or choose another. */
-  open(reason: string, restartLabel: string): void {
+  /** The generic dialog: restart the scenario (Enter, R, Shift+R), watch the replay (P) or choose another. */
+  open(reason: string, restartLabel: string, replay?: () => void): void {
     this.openWith(reason, [
       { label: restartLabel, run: () => this.defaults.restart(), primary: true, keys: ['Enter', 'NumpadEnter', 'KeyR'] },
+      // Watch the last of the flight again (sim/replay.ts); the dialog comes back when the replay ends.
+      ...(replay ? [{ label: 'Watch replay', run: replay, keys: ['KeyP'] }] : []),
       { label: 'Choose scenario…', run: () => this.defaults.chooseScenario() },
     ]);
   }

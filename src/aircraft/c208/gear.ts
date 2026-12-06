@@ -144,7 +144,8 @@ export function createC208Gear(): GearConfig {
     // Landing damage (physics/damage.ts). Axial leg loads from drops at MTOW, wings level, lift = weight
     // (tests/gear/damage.test.ts), placed on the landing-damage research's section 7 sink-rate bands: the
     // hard-landing note at V_lim 3.05 m/s (600 fpm); hard / yield / collapse mains-first at 3.05 / 6.0 / 8.0 m/s (collapse: an 8 m/s drop's load, 8.4-8.7 once the set is in),
-    // nose-wheel contact at 2.13 / 2.74 / 3.96 m/s. An oleo, once bottomed, folds on a later contact at 40 % of
+    // nose-wheel contact at 2.44 / 3.36 / 4.57 m/s (0.8 / 1.1 / 1.5 of the mains' hard-landing sink rate, the oleo-main types capped at their mains' bands:
+  // the research's lower nose bands marked ordinary firm arrivals as damage). An oleo, once bottomed, folds on a later contact at 40 % of
     // the way from its yield to its ultimate load (an estimate). The spring mains are the owner's (a light-aircraft pilot's) call,
     // stronger than the research's: they take a permanent set at about 6 m/s and would break only beyond an 8 m/s
     // drop's load, past the 7 m/s terrain impact, so in a landing they bend but do not collapse.
@@ -152,7 +153,7 @@ export function createC208Gear(): GearConfig {
     // loads were reached 0.15-0.3 m/s later).
     damage: {
       legs: [
-        { kind: 'oleo', hardLoad: 51.5e3, yieldLoad: 81.3e3, ultimateLoad: 169.8e3, bottomedUltimate: 116.7e3, collapsedCompression: 0.15, yield: { text: 'Nose gear spring support damaged', item: 'nose' } },
+        { kind: 'oleo', hardLoad: 64.3e3, yieldLoad: 117.3e3, ultimateLoad: 218.6e3, bottomedUltimate: 157.8e3, collapsedCompression: 0.15, yield: { text: 'Nose gear spring support damaged', item: 'nose' } },
         { kind: 'spring', hardLoad: 52.1e3, yieldLoad: 100.7e3, ultimateLoad: 138.4e3, collapsedCompression: 0.3 },
         { kind: 'spring', hardLoad: 52.1e3, yieldLoad: 100.7e3, ultimateLoad: 138.4e3, collapsedCompression: 0.3 },
       ],

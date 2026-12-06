@@ -48,13 +48,13 @@ interface Type {
 }
 
 const TYPES: Type[] = [
-  { name: 'C172S', def: C172S_DEFINITION, speed: 25, mains: [2.62, 6.0, 8.4], nose: [1.68, 2.13, 3.66], mainYield: 'bent' },
-  { name: 'C152', def: C152_DEFINITION, speed: 22, mains: [2.41, 6.0, 8.45], nose: [1.68, 2.13, 3.5], mainYield: 'bent' },
-  { name: 'PA-38', def: PA38_DEFINITION, speed: 26, mains: [2.57, 6.0, 8.7], nose: [1.45, 1.83, 2.9], mainYield: 'bent' },
-  { name: 'DA20', def: DA20_DEFINITION, speed: 24, mains: [2.6, 6.0, 8.5], nose: [1.45, 1.83, 2.9], mainYield: 'bent' },
-  { name: 'PA-34', def: PA34_DEFINITION, speed: 31, mains: [2.85, 3.4, 4.6], nose: [1.68, 2.13, 3.05], mainYield: 'bottomed' },
-  { name: 'C208', def: C208_DEFINITION, speed: 31, mains: [3.05, 6.0, 8.5], nose: [2.13, 2.74, 3.96], mainYield: 'bent' },
-  { name: 'PC-12', def: PC12_DEFINITION, speed: 35, mains: [3.05, 3.7, 5.0], nose: [1.83, 2.29, 3.35], mainYield: 'bottomed' },
+  { name: 'C172S', def: C172S_DEFINITION, speed: 25, mains: [2.62, 6.0, 8.4], nose: [2.1, 2.88, 3.93], mainYield: 'bent' },
+  { name: 'C152', def: C152_DEFINITION, speed: 22, mains: [2.41, 6.0, 8.45], nose: [1.93, 2.65, 3.62], mainYield: 'bent' },
+  { name: 'PA-38', def: PA38_DEFINITION, speed: 26, mains: [2.57, 6.55, 8.75], nose: [2.06, 2.83, 3.85], mainYield: 'bent' },
+  { name: 'DA20', def: DA20_DEFINITION, speed: 24, mains: [2.6, 6.0, 8.5], nose: [2.08, 2.86, 3.9], mainYield: 'bent' },
+  { name: 'PA-34', def: PA34_DEFINITION, speed: 31, mains: [2.85, 3.4, 4.6], nose: [2.28, 3.14, 4.28], mainYield: 'bottomed' },
+  { name: 'C208', def: C208_DEFINITION, speed: 31, mains: [3.05, 6.0, 8.5], nose: [2.44, 3.36, 4.57], mainYield: 'bent' },
+  { name: 'PC-12', def: PC12_DEFINITION, speed: 35, mains: [3.05, 3.7, 5.0], nose: [2.44, 3.36, 4.57], mainYield: 'bottomed' },
 ];
 
 const massCache = new Map<AircraftDefinition, MassProperties>();
@@ -184,7 +184,7 @@ describe('sink-rate bands at MTOW', () => {
 
   test('PA-38: a hard arrival flexes the leaf mains up until the tyres strike the lower wing skin, short of bending them', () => {
     const t = TYPES[2];
-    const stopAt = 5.2;
+    const stopAt = 6.25;
     const skin = /^(Left|Right) wheel struck the lower wing skin/;
     const struck = (rig: GearRig) => rig.output.damage!.events.filter((e) => skin.test(e.text));
     const reaches = (s: number) => struck(drop(t, s, 'mains')).length > 0;
@@ -460,6 +460,35 @@ describe('the flight model', () => {
     expect(fm.state.damage).toEqual(saved);
     expect(fm.state.wheels[0].load).toBe(0);
     expect(fm.powerplant.units[0].seized).toBe(true);
+    // Repair in place: back on its wheels at rest where it lies, damage gone, engine free (still stopped).
+    const before = { x: fm.state.position.x, y: fm.state.position.y, heading: fm.state.heading };
+    expect(fm.repair()).toBe('ground');
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(fm.state.damage!.legs[0].status).toBe('ok');
+    expect(fm.powerplant.units[0].seized).toBe(false);
+    for (let i = 0; i < 240 * 3; i++) fm.step(1 / 240, { ...controls, parkingBrake: true }, env);
+    expect(fm.state.crashed).toBe(false);
+    expect(fm.damageEvents).toEqual([]);
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(Math.hypot(fm.state.position.x - before.x, fm.state.position.y - before.y)).toBeLessThan(0.5);
+    expect(Math.abs(fm.state.heading - before.heading)).toBeLessThan(0.01);
+    expect(Math.abs(fm.state.altitudeAGL - def.geometry.restHeight)).toBeLessThan(0.06);
+    expect(fm.state.wheels[0].load).toBeGreaterThan(0);
+    expect(fm.repair()).toBeNull();
+    // In the air (a damaged aircraft that flew on): the damage goes, the flight is not moved.
+    fm.reset({ position: { x: 0, y: 0, z: -(120 + 300) }, heading: 0, airspeed: 30, onGround: false, engineRunning: true }, env);
+    fm.restoreDamage(saved);
+    expect(fm.state.damage!.legs[0].status).toBe('collapsed');
+    const air = { ...fm.state.position };
+    expect(fm.repair()).toBe('air');
+    expect(fm.state.position).toEqual(air);
+    expect(fm.state.damage!.events).toEqual([]);
+    expect(fm.state.damage!.legs[0].status).toBe('ok');
+    expect(fm.powerplant.units[0].seized).toBe(false);
+    for (let i = 0; i < 240; i++) fm.step(1 / 240, fm.trimControls, env);
+    expect(fm.damageEvents).toEqual([]);
+    expect(fm.state.crashed).toBe(false);
+    expect(fm.state.altitudeAGL).toBeGreaterThan(250);
     // A new flight clears it all.
     fm.reset({ position: { x: 0, y: 0, z: -(120 + 2) }, heading: 0, airspeed: 0, onGround: true, engineRunning: true }, env);
     expect(fm.state.damage!.events).toEqual([]);

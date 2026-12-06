@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { nedToThree } from '../../core/frames';
 import { damWallCenterU } from './hydroDamPlan';
+import { damTailChannelFor, TAIL_WALL_DEPTH, TAIL_WALL_FREEBOARD, TAIL_WALL_THICKNESS } from '../terrain/damTailChannel';
 import {
   planInfrastructure,
   PYLON_LOWEST_INSULATOR_FRAC,
@@ -612,7 +613,9 @@ function buildHydroDam(
       ? uCrown + crestHalfT + 0.24 * dam.wallHeight + 6
       : crestHalfT + 0.68 * dam.wallHeight + 4;
   const chuteTopU = uCrown + crestHalfT * 0.7;
-  const basinY = dam.tailwaterElevation - 0.4;
+  // The chute's foot stands in the tail channel's water (terrain/damTailChannel.ts).
+  const tail = damTailChannelFor(dam);
+  const basinY = tail.level - 0.4;
   for (const sgn of [-1, 1] as const) {
     const vw = sgn * (spillHalfW + 0.8);
     solids.strut(
@@ -625,8 +628,36 @@ function buildHydroDam(
       true,
     );
   }
-  // Concrete stilling basin apron & energy-dissipating end sill in the river channel.
-  solids.orientedBox(toWorld(toeU + 8, 0, basinY - 1.2), spillHalfW * 2.15, 3.2, 18, dam.heading, CONCRETE_WET);
+  // The concreted tail channel the chute and the draft tubes drop into: a wall along each edge of the river's bed
+  // from the dam's face to the end sill, where the water falls back to the river (the water itself: water.ts).
+  {
+    const wallH = TAIL_WALL_FREEBOARD + TAIL_WALL_DEPTH;
+    const wallY = tail.level + TAIL_WALL_FREEBOARD - wallH * 0.5;
+    const off = tail.halfWidth + TAIL_WALL_THICKNESS * 0.5;
+    const at = (n: number, e: number, y: number): THREE.Vector3 => nedToThree({ x: n, y: e, z: -y });
+    const last = tail.north.length - 1;
+    for (let i = 0; i < last; i++) {
+      const an = tail.north[i + 1] - tail.north[i], ae = tail.east[i + 1] - tail.east[i];
+      const len = Math.hypot(an, ae);
+      if (len < 0.01) continue;
+      const h = Math.atan2(ae, an);
+      const mn = (tail.north[i] + tail.north[i + 1]) * 0.5, me = (tail.east[i] + tail.east[i + 1]) * 0.5;
+      for (const sgn of [-1, 1] as const) {
+        // (Each piece overlaps the next by the wall's thickness, so a bend in the course leaves no gap.)
+        solids.orientedBox(at(mn - (ae / len) * sgn * off, me + (an / len) * sgn * off, wallY), TAIL_WALL_THICKNESS, wallH, len + TAIL_WALL_THICKNESS * 1.6, h, sgn < 0 ? CONCRETE_LIGHT : CONCRETE_COL);
+        // Coping along the top.
+        solids.orientedBox(at(mn - (ae / len) * sgn * off, me + (an / len) * sgn * off, tail.level + TAIL_WALL_FREEBOARD + 0.15), TAIL_WALL_THICKNESS + 0.5, 0.3, len + TAIL_WALL_THICKNESS * 1.6, h, CONCRETE_CREST);
+      }
+    }
+    // The end sill across the outlet, its top just under the water sliding over it, and the wing walls past it.
+    const an = tail.north[last] - tail.north[last - 1], ae = tail.east[last] - tail.east[last - 1];
+    const len = Math.hypot(an, ae) || 1;
+    const h = Math.atan2(ae, an);
+    solids.orientedBox(at(tail.north[last], tail.east[last], tail.level - 0.12 - 4), (tail.halfWidth + TAIL_WALL_THICKNESS) * 2, 8, 2.4, h, CONCRETE_WET);
+    // Baffle blocks' row under the chute's foot (the stilling basin's floor is under the water).
+    solids.orientedBox(toWorld(toeU + 8, 0, basinY - 5), spillHalfW * 2.15, 3.2, 18, dam.heading, CONCRETE_WET);
+    void len;
+  }
 
   // 4. Upstream Intake Gatehouse, Steel Penstocks & Toe Turbine Powerhouse + Transformer Deck!
   const vPen = phSide * Math.min(dam.crestLength * 0.24, spillHalfW + 16);

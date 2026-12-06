@@ -197,8 +197,8 @@ function showPreview(box: HTMLElement, sc: ScreenCtx, json: string): void {
 export function renderSettings(parent: HTMLElement, sc: ScreenCtx): ScreenView {
   const scrim = el('div', 'scrim', parent);
   const card = el('div', 'card sc-card', scrim);
-  card.style.width = 'min(760px, calc(100vw - 32px))';
-  card.style.height = 'min(760px, calc(100vh - 32px))';
+  card.style.width = 'calc(100vw - 24px)';
+  card.style.height = 'calc(100vh - 24px)';
   const h = header(card, 'Settings', 'Changes apply at once and are saved with your training record.', 'Flight School');
   button(h.root, '×', () => sc.go('home'), { cls: 'sc-x', title: 'Back (Esc)' });
   const body = el('div', 'sc-body', card);

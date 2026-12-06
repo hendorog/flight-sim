@@ -80,7 +80,7 @@ describe('landing damage in the UI', () => {
     expect(damageCue(stateWith(damage(['hardLanding', 'inspection', 'Hard landing: inspection required'])))).toBeNull();
     expect(damageCue(stateWith(damage(['leftMain', 'damage', 'Left main gear bent'])))).toEqual({ text: 'DAMAGED', level: 'warn' });
     const disabled = damage(['leftMain', 'damage', 'Left main gear bent'], ['noseGear', 'disabling', 'Nose gear collapsed']);
-    expect(damageCue(stateWith(disabled))).toEqual({ text: 'DAMAGED · Shift+R to restart', level: 'alert' });
+    expect(damageCue(stateWith(disabled))).toEqual({ text: 'DAMAGED · Shift+Backspace to repair', level: 'alert' });
     expect(damageCue(stateWith(disabled, true))).toBeNull();
 
     // The cockpit annunciators (HUD off) show it too.

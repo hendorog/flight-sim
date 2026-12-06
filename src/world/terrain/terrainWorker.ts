@@ -42,8 +42,13 @@ export type WorkerSetup = {
   model?: SeededModel | null;
 };
 
+/** Notes a worker posts besides job results: it has begun a setup, and finished it (its time, ms). */
+export type WorkerNote = { kind: 'setupStart' } | { kind: 'setupDone'; ms: number };
+
 self.onmessage = (e: MessageEvent<{ id: number; job: WorkerJob } | WorkerSetup>) => {
   if ('kind' in e.data) {
+    const t0 = performance.now();
+    (self as unknown as Worker).postMessage({ kind: 'setupStart' } satisfies WorkerNote);
     try {
       // The era first: everything after it (the town mask included) may depend on it.
       setEra(e.data.era);
@@ -59,12 +64,14 @@ self.onmessage = (e: MessageEvent<{ id: number; job: WorkerJob } | WorkerSetup>)
     } catch (err) {
       console.error('[terrain] worker setup failed', err);
     }
+    (self as unknown as Worker).postMessage({ kind: 'setupDone', ms: performance.now() - t0 } satisfies WorkerNote);
     return;
   }
   const { id, job } = e.data;
+  const t0 = performance.now();
   try {
     const result = job.kind === 'tile' ? buildTile(job.req) : job.kind === 'boulders' ? buildBoulderCell(job.req) : job.kind === 'rills' ? buildRillPatch(job.req) : buildTreeCell(job.req);
-    (self as unknown as Worker).postMessage({ id, result }, transferables(result));
+    (self as unknown as Worker).postMessage({ id, result, ms: performance.now() - t0 }, transferables(result));
   } catch (err) {
     (self as unknown as Worker).postMessage({ id, error: err instanceof Error ? err.message : String(err) });
   }

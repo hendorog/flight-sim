@@ -14,6 +14,7 @@ import { isPresent } from '../era/eraState';
 import type { CorridorClearings, ReservoirClearing } from '../terrain/corridorMask';
 import { hydrology, makeSample, sampleTerrain, snowLine, terrainHeight } from '../terrain/heightfield';
 import { onRoadVerge, villageSites } from '../terrain/roads';
+import { damTailChannelFor } from '../terrain/damTailChannel';
 import { seeded, worldSeed } from '../worldSeed';
 import {
   damToReservoirClearing,
@@ -1216,6 +1217,14 @@ export function infrastructureClearings(plan: InfrastructurePlan): CorridorClear
       corridors.push({ north, east });
     }
     pads.push([dam.north + dn * 34, dam.east + de * 34, 54]);
+    // No trees in the concreted tail channel or against its walls (terrain/damTailChannel.ts): pads along its course.
+    const tail = damTailChannelFor(dam);
+    const padR = tail.halfWidth + 8;
+    for (let i = 0; i < tail.north.length - 1; i++) {
+      const len = Math.hypot(tail.north[i + 1] - tail.north[i], tail.east[i + 1] - tail.east[i]);
+      const n = Math.max(1, Math.ceil(len / (padR * 0.6)));
+      for (let k = 0; k <= n; k++) pads.push([tail.north[i] + ((tail.north[i + 1] - tail.north[i]) * k) / n, tail.east[i] + ((tail.east[i + 1] - tail.east[i]) * k) / n, padR]);
+    }
     // Also clear any tie-line swath between powerhouse and switchyard.
     corridors.push({
       north: [dam.north + dn * 34, dam.switchyardNorth],

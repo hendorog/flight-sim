@@ -139,6 +139,10 @@ export class CatchmentHydrology {
   private builtKey = '';
   private nodes: ReachNode[] = [];
   private dams: HydroDamSite[] = [];
+  /** The hydro dams sited in this world (configureWorld). */
+  get sites(): readonly HydroDamSite[] {
+    return this.dams;
+  }
   private damStates: DamFlowState[] = [];
   private damUpstreamNodes: number[][] = [];
   /** Per river line: `[dam0Share, dam1Share]` Float32Arrays when any sample on that line lies downstream of a dam. */

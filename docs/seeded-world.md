@@ -126,7 +126,10 @@ chose the full drainage generator. What any seed but 0 now gets:
 
 Seed 0 is untouched (present guard passes; the home field, its layout and markings are seed 0's). `tests/terrain/seededWorld.test.ts` sweeps five seeds.
 
-Cost: about 0.6-1.0 s per thread at load (drainage ~0.3 s, the river network the rest), in the main thread and
+Cost (2026-12, after the river rounds): the build is now about 18 s per thread (seed 42), spread through the river
+network; the terrain and orography workers start theirs from main.ts alongside the main thread's
+(workerPool.ts prestartPool), so a load is one build long, about 35 s to flyable (`node scripts/load-time.mjs
+"seed=42"`; it was 49 s, and 70 s to `__ready`). Earlier figures: about 0.6-1.0 s per thread at load (drainage ~0.3 s, the river network the rest), in the main thread and
 every terrain worker in parallel; a terrain sample costs the same as at seed 0. Page ready with the CPU throttled
 4x (a slow laptop): seed 0 about 20 s, seed 42 about 24-26 s. The follow-up is to build the water once in a worker
 and cache it per seed (IndexedDB), so the main thread and the other workers only load it.

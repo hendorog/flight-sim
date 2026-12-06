@@ -920,6 +920,8 @@ export function computeSeededModel(seed: number): SeededModel | null {
 export function provideSeededModel(m: SeededModel | null): void {
   providedModel = m;
 }
+/** The model cells handed over for the next build (provideSeededModel), null if none. */
+export const providedSeededModel = (): SeededModel | null => providedModel;
 /** The model cells the current world was built with (null at seed 0). */
 export const seededModel = (): SeededModel | null => lastModel;
 /** How long the last seeded world's airfield siting took, ms (probes). */

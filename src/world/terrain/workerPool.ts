@@ -1,7 +1,7 @@
 // A fixed pool of tile workers. Callers decide priorities and only submit as many jobs as `freeSlots`
 // allows, so the most important work (nearest, in view) always goes first.
 
-import type { WorkerJob, WorkerResult, WorkerSetup } from './terrainWorker';
+import type { WorkerJob, WorkerNote, WorkerResult, WorkerSetup } from './terrainWorker';
 
 interface Pending {
   resolve: (r: WorkerResult) => void;
@@ -11,12 +11,19 @@ interface Pending {
 export class WorkerPool {
   private readonly workers: Worker[] = [];
   private readonly load: number[] = [];
-  private readonly pending = new Map<number, Pending & { worker: number }>();
+  private readonly pending = new Map<number, Pending & { worker: number; kind: string }>();
+  /** Jobs done so far by kind: how many and the workers' own time on them, ms (boot measurements). */
+  readonly jobStats: Record<string, { count: number; ms: number; maxMs: number }> = {};
   private lastSetup: WorkerSetup | null = null;
   private disposed = false;
   private nextId = 1;
   /** Jobs each worker may hold at once (one running, one queued keeps them busy between messages). */
   private readonly depth = 2;
+  /** Workers that have begun the last setup broadcast ('setupStart'), and who waits for all of them (whenStarted). */
+  private started = 0;
+  private startWaiters: (() => void)[] = [];
+  /** How long each worker's longest setup took, ms (a seeded world's build; boot measurements). */
+  readonly setupMs: number[] = [];
 
   constructor(size: number) {
     for (let i = 0; i < size; i++) {
@@ -27,9 +34,23 @@ export class WorkerPool {
 
   private spawnWorker(index: number): Worker {
     const w = new Worker(new URL('./terrainWorker.ts', import.meta.url), { type: 'module', name: `terrain-${index}` });
-    w.onmessage = (e: MessageEvent<{ id: number; result?: WorkerResult; error?: string }>) => {
+    w.onmessage = (e: MessageEvent<{ id: number; result?: WorkerResult; error?: string; ms?: number } | WorkerNote>) => {
+      if ('kind' in e.data) {
+        if (e.data.kind === 'setupDone') this.setupMs[index] = Math.max(this.setupMs[index] ?? 0, e.data.ms);
+        else if (e.data.kind === 'setupStart' && ++this.started >= this.workers.length) for (const f of this.startWaiters.splice(0)) f();
+        return;
+      }
       if (e.data.error !== undefined) this.failJob(e.data.id, new Error(e.data.error));
-      else this.finish(e.data.id, e.data.result!);
+      else {
+        const kind = this.pending.get(e.data.id)?.kind;
+        if (kind) {
+          const st = (this.jobStats[kind] ??= { count: 0, ms: 0, maxMs: 0 });
+          st.count++;
+          st.ms += e.data.ms ?? 0;
+          st.maxMs = Math.max(st.maxMs, e.data.ms ?? 0);
+        }
+        this.finish(e.data.id, e.data.result!);
+      }
     };
     w.onerror = (e) => {
       e.preventDefault?.();
@@ -57,9 +78,22 @@ export class WorkerPool {
     return this.pending.size > 0;
   }
 
+  /**
+   * Resolves once every worker has begun the setup last broadcast, or after `timeoutMs`. (A worker whose script has
+   * loaded still takes its first queued messages only once this thread yields: one that has begun no longer needs it.)
+   */
+  whenStarted(timeoutMs: number): Promise<void> {
+    if (this.started >= this.workers.length) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.startWaiters.push(resolve);
+      setTimeout(resolve, timeoutMs);
+    });
+  }
+
   /** Send shared settings to every worker; messages are ordered, so later jobs see them. */
   broadcast(setup: WorkerSetup): void {
     this.lastSetup = setup;
+    this.started = 0;
     for (const w of this.workers) w.postMessage(setup);
   }
 
@@ -76,7 +110,7 @@ export class WorkerPool {
     const id = this.nextId++;
     this.load[best]++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, worker: best });
+      this.pending.set(id, { resolve, reject, worker: best, kind: job.kind });
       this.workers[best].postMessage({ id, job });
     });
   }
@@ -106,7 +140,7 @@ export class WorkerPool {
       // ignore termination failure
     }
     this.load[index] = 0;
-    const failed: Array<Pending & { worker: number }> = [];
+    const failed: Array<Pending & { worker: number; kind: string }> = [];
     for (const [id, p] of this.pending) {
       if (p.worker === index) {
         this.pending.delete(id);
@@ -124,4 +158,37 @@ export class WorkerPool {
     for (const p of this.pending.values()) p.reject(new Error('worker pool disposed'));
     this.pending.clear();
   }
+}
+
+/** Workers of the default pool: a seeded world builds the full river/hillslope network in every tile worker (~600-900 MB
+ * per worker), so its pool is capped at 4 (tab memory, and cache bandwidth across the simultaneous builds). */
+export function defaultPoolSize(seeded: boolean): number {
+  const threads = navigator.hardwareConcurrency || 4;
+  return Math.min(seeded ? 4 : 8, Math.max(2, threads - 2));
+}
+
+let early: WorkerPool | null = null;
+
+/**
+ * Start the default pool before the Simulator exists (main.ts, a seeded world) and send it `setup`: the workers build
+ * their copy of the world while the main thread builds its own, not after it. Resolves once every worker has begun (the
+ * main thread's build blocks it; a worker that has not begun would wait for it). TerrainSystem takes the pool over
+ * (takePrestartedPool) and sends the full setup: the same era and seed, so nothing is built twice.
+ */
+export function prestartPool(setup: WorkerSetup): Promise<void> {
+  early?.dispose();
+  early = new WorkerPool(defaultPoolSize(setup.seed !== 0));
+  early.broadcast(setup);
+  return early.whenStarted(8000);
+}
+
+/** The prestarted pool if it has `size` workers (handed over once), else null (a mismatched one is disposed of). */
+export function takePrestartedPool(size: number): WorkerPool | null {
+  const p = early;
+  early = null;
+  if (p && p.size !== size) {
+    p.dispose();
+    return null;
+  }
+  return p;
 }

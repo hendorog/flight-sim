@@ -43,7 +43,7 @@ export const CRASHED_CUE = 'CRASHED · Shift+R to restart';
 export function damageCue(s: AircraftState): { text: string; level: CueLevel } | null {
   const d = s.damage;
   if (s.crashed || !damaged(d)) return null;
-  return disabled(d) ? { text: 'DAMAGED · Shift+R to restart', level: 'alert' } : { text: 'DAMAGED', level: 'warn' };
+  return disabled(d) ? { text: 'DAMAGED · Shift+Backspace to repair', level: 'alert' } : { text: 'DAMAGED', level: 'warn' };
 }
 
 /** Show / restyle the DAMAGED chip. */

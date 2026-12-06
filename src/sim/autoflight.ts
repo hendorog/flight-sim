@@ -259,7 +259,8 @@ export class Autoflight {
   adjustAltitude(deltaM: number): number {
     if (Number.isNaN(this.targetAltitude)) return NaN;
     const ap = this.autopilot.settings;
-    ap.altitude = this.helicopter ? ap.altitude + deltaM : Math.max(this.runway.elevation + 150, ap.altitude + deltaM);
+    // No floor: the pilot may set it right down to the deck (the knob has no terrain knowledge).
+    ap.altitude += deltaM;
     return ap.altitude;
   }
 
