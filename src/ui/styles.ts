@@ -207,6 +207,18 @@ ${FLIGHT_CUES_CSS}
 #fsui .menu .fg-row { margin: 0 0 16px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
 #fsui .menu .fg-row .sub { margin: 4px 0 0; }
 #fsui .menu h3 { margin: 22px 0 10px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-dim); font-weight: 600; }
+#fsui .replay-bar { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); width: min(980px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: 12px; background: rgba(10,14,20,.82); border: 1px solid var(--line); backdrop-filter: blur(8px); pointer-events: auto; z-index: 30; }
+#fsui .replay-bar .replay-tag { color: #ff6b5e; font-size: 12px; letter-spacing: .12em; }
+#fsui .replay-bar input[type=range] { flex: 1; min-width: 120px; }
+#fsui .replay-bar output { width: 64px; text-align: right; font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+#fsui .replay-bar button { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
+#fsui .replay-bar .replay-play { width: 68px; }
+#fsui .replay-bar .chips { flex-wrap: nowrap; gap: 4px; }
+#fsui .replay-bar .chips button { padding: 7px 9px; }
+#fsui .replay-bar .chips button.active { border-color: var(--accent); background: rgba(82,195,255,.16); }
+#fsui .replay-bar button.primary { color: #04121c; background: var(--accent); font-weight: 650; border: none; }
+#fsui .replay-bar .replay-hint { color: var(--fg-dim); font-size: 12px; white-space: nowrap; }
 #fsui .scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 #fsui .scenarios button { text-align: left; padding: 14px; display: flex; flex-direction: column; gap: 4px; min-height: 86px; }
 #fsui .scenarios button b { font-size: 14px; }

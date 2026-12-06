@@ -201,6 +201,16 @@ export class UISystem implements Subsystem, MenuHost {
    * 'none' when the lesson ends on a crash without a dialog (solo, check, test). null: the generic dialog.
    */
   crashActions: ((reason: string) => CrashAction[] | 'none' | null) | null = null;
+  /** The crash dialog to put back when the replay started from it ends. */
+  private reopenCrash: (() => void) | null = null;
+
+  /** The instant replay has ended (Simulator.stopReplay): the crash dialog it was started from comes back. */
+  replayEnded(crashed: boolean): void {
+    const reopen = this.reopenCrash;
+    this.reopenCrash = null;
+    if (crashed && reopen) reopen();
+  }
+
 
   constructor(opts: UISystemOptions) {
     this.bindings = opts.bindings;
@@ -287,12 +297,21 @@ export class UISystem implements Subsystem, MenuHost {
         this.asking = false;
         if (custom === 'none') return;
         if (custom) this.crash.openWith(e.reason, custom);
-        else this.crash.open(e.reason, `Restart ${SCENARIO_NAMES[this.lastScenario]}`);
+        else {
+          const reopen = (): void => this.crash.open(e.reason, `Restart ${SCENARIO_NAMES[this.lastScenario]}`, watch);
+          // "Watch replay": the dialog comes back when the replay ends (replayEnded), unless a new flight began.
+          const watch = (): void => {
+            if (this.ctx.commands.replay?.()) this.reopenCrash = reopen;
+            else reopen();
+          };
+          reopen();
+        }
       }),
       // Landing damage (physics/damage.ts) is not a crash: no dialog, a toast per new item (the flight cues keep the
       // DAMAGE list, the HUD the DAMAGED chip, both from the state).
       ev.on('damage', (e) => this.showToast(e.text, e.severity === 'inspection' ? 5000 : 7000)),
       ev.on('reset', (e) => {
+        this.reopenCrash = null;
         this.lastScenario = e.scenario;
         this.checklist.reset();
         this.flightCues.reset();

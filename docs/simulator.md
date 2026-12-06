@@ -188,6 +188,16 @@ cross a switch (the new type is undamaged, as with hail). In a lesson, damage fa
 damage" row and disabling damage ends the lesson as a crash does (a dual lesson on its own crash panel); in the
 Career it is priced at settlement ([career.md](career.md), "Settlement").
 
+**Instant replay** (`src/sim/replay.ts`, Shift+P, the menu's Flight tab, the crash dialog's "Watch replay"): the last
+90 s of the flight as drawn, sampled at 30 Hz into a ring of state copies (`FlightRecorder`), played back from 20 s
+before now. The simulation is held and nothing of the flight changes: the recorded state is written over the drawn
+state only (`SimPhysics.renderState`), so the aircraft, the cameras, the panel and the sound follow the recording and
+Escape puts the present back exactly. Space plays / pauses, Left / Right scrub 2 s (10 s with Shift), `,` `.` step the
+speed (1/4x to 2x), C changes the view (it starts in the chase view from the cockpit); every other key is swallowed.
+Traffic, weather and the time of day stand still during a replay, and a restart or an aircraft switch clears the
+recording. `node scripts/replay-check.mjs` checks it in the real app; `tests/sim/replay.test.ts` the recorder.
+
+
 ## Ground rolling resistance
 
 A wheel's rolling resistance (`src/physics/gear/tyre.ts`, `surfaces.ts`) has three parts, each a Coulomb torque on the

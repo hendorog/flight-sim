@@ -45,6 +45,8 @@
 
 import { setWorldSeed, worldSeed } from '../world/worldSeed';
 import { OrographyPrefetch } from './weather/orographyPrefetch';
+import { FlightRecorder, REPLAY_SPEEDS } from './replay';
+import { ReplayBar } from '../ui/replayBar';
 import { setOrographySource } from '../physics/weather/orography/orographyField';
 import { mountainWavesOf } from '../core/weatherFields';
 import { seededModel, setSnowShift, snowShiftM, terrainHeight as worldTerrainHeight } from '../world/terrain/heightfield';
@@ -180,6 +182,7 @@ const SHELL_BINDINGS: KeyBinding[] = [
   { keys: 'T / Shift+T', action: 'Autopilot altitude up / down 100 ft', category: 'Simulation' },
   { keys: 'Shift+R', action: 'Restart the scenario', category: 'Simulation' },
   { keys: 'Shift+Backspace', action: 'Repair the aircraft where it is (damage cleared; no restart)', category: 'Simulation' },
+  { keys: 'Shift+P', action: 'Instant replay of the last 90 s (Space play / pause, Left / Right scrub, , . speed, C view, Esc back)', category: 'Simulation' },
   { keys: 'Shift+[ / Shift+]', action: 'Simulation rate slower / faster (0.5x to 16x)', category: 'Simulation' },
   { keys: 'H', action: 'Cabin dome light on / off', category: 'Lights' },
   { keys: 'Escape', action: 'Menu', category: 'Simulation' },
@@ -338,6 +341,8 @@ export class Simulator {
     // Debug: the snow line moved (frozen-lake checks), before anything reads it.
     setSnowShift(this.params.snowShift ?? 0);
     // The world seed with it, before anything is built from the terrain.
+    // (The replay's keys, listened for before every other module's - the UI, the radio - so that it sees them first.)
+    window.addEventListener('keydown', this.onReplayKey, true);
     setWorldSeed(chooseSeed(this.params, this.store).seed);
     setStartField(this.params.field);
     this.weather = applyEraWeather(defaultWeather(), era().weather);
@@ -459,6 +464,7 @@ export class Simulator {
       // From the UI and keys: behind a curtain (the automation API resets directly).
       reset: (id) => this.resetBehindCurtain(id),
       repair: () => this.repairAircraft(),
+      replay: () => this.startReplay(),
       setPaused: (paused) => this.setPaused(paused),
       setCameraMode: (mode) => this.setCameraMode(mode),
       setPanelView: (view) => this.setPanelView(view),
@@ -1036,6 +1042,9 @@ export class Simulator {
    * the Career would take it for a new flight. Returns the physics' notes.
    */
   private rebuildForAircraft(def: AircraftDefinition, presentation: AircraftPresentation, phases: Record<string, number> = {}): string[] {
+    // (Another aircraft's states have another shape: the replay ends and its recording goes.)
+    this.stopReplay();
+    this.recorder.clear();
     const { physics, ctx, systems: s } = this;
     let t = performance.now();
     const lap = (name: string): void => {
@@ -1222,12 +1231,19 @@ export class Simulator {
 
   /** Time the last shader warm-up took, ms (reported through __sim for profiling). */
   warmUpMs = 0;
+  /** The last 90 s of the flight as drawn (sim/replay.ts), and the replay running now (null: none). */
+  readonly recorder = new FlightRecorder();
+  private replay: { t: number; speed: number; playing: boolean; camera: CameraMode } | null = null;
+  private replayBar: ReplayBar | null = null;
   /** When each boot phase began (its loading-screen label), ms since navigation start; the last entry is 'Ready'. */
   readonly bootPhases: { label: string; at: number }[] = [];
 
   private wireEvents(): void {
     const { ctx, systems } = this;
     ctx.events.on('reset', () => {
+      // A new flight: the replay ends and its recording goes.
+      this.stopReplay();
+      this.recorder.clear();
       systems.panel.reset(ctx.state);
       this.post.snapExposure();
     });
@@ -1646,6 +1662,8 @@ export class Simulator {
       // A Career job in progress: "Abandon the job?" first (the restart runs on yes).
       const id = this.physics.scenario.id;
       if (!this.career?.confirmReset(() => this.resetBehindCurtain(id))) this.resetBehindCurtain(id);
+    } else if (e.code === 'KeyP' && e.shiftKey) {
+      this.startReplay();
     } else if (e.code === 'Backspace' && e.shiftKey) {
       e.preventDefault();
       this.repairAircraft();
@@ -1677,6 +1695,94 @@ export class Simulator {
     const d = (dg * Math.PI) / 180 - this.physics.state.heading;
     this.physics.autoflight.dgOffset = Math.atan2(Math.sin(d), Math.cos(d));
   }
+
+  /**
+   * Instant replay (Shift+P, the menu, the crash dialog's Replay; SimCommands.replay): the last 90 s as drawn, played
+   * back from 20 s before now with the simulation held. Nothing of the flight changes: stopReplay() puts the present
+   * state back on screen. Not in a demonstration. False when there is nothing recorded yet.
+   */
+  startReplay(): boolean {
+    const ui = this.systems.ui;
+    if (this.replay) return true;
+    if (this.demo) return false;
+    const rec = this.recorder;
+    if (rec.duration < 1) {
+      ui.showToast('Replay: nothing recorded yet');
+      return false;
+    }
+    if (ui.menuOpen) ui.closeMenu();
+    this.replayBar ??= new ReplayBar(ui.root, REPLAY_SPEEDS, {
+      toggle: () => this.replayToggle(),
+      seek: (f) => this.replaySeek(rec.start + f * rec.duration),
+      setSpeed: (v) => { if (this.replay) this.replay.speed = v; },
+      exit: () => this.stopReplay(),
+    });
+    this.replay = { t: Math.max(rec.start, rec.end - 20), speed: 1, playing: true, camera: this.ctx.cameraMode };
+    // From outside by default (C changes the view; the view flown with comes back afterwards).
+    if (this.ctx.cameraMode === 'cockpit') this.setCameraMode('chase');
+    this.replayBar.show(true);
+    return true;
+  }
+
+  /** End the replay: the flight's present state back on screen, the view as it was, the simulation as it stood. */
+  stopReplay(): void {
+    const r = this.replay;
+    if (!r) return;
+    this.replay = null;
+    this.replayBar?.show(false);
+    this.physics.refreshRenderState();
+    if (this.ctx.cameraMode !== r.camera) this.setCameraMode(r.camera);
+    this.lastFrame = -1;
+    this.systems.ui.replayEnded(this.physics.state.crashed);
+  }
+
+  private replayToggle(): void {
+    const r = this.replay;
+    if (!r) return;
+    // (Play at the end starts over from the beginning of what the bar shows.)
+    if (!r.playing && r.t >= this.recorder.end - 0.05) r.t = Math.max(this.recorder.start, this.recorder.end - 20);
+    r.playing = !r.playing;
+  }
+
+  private replaySeek(t: number): void {
+    if (this.replay) this.replay.t = Math.min(this.recorder.end, Math.max(this.recorder.start, t));
+  }
+
+  /** One frame of the replay: its time moved on, the recorded state there written over the drawn state. */
+  private stepReplay(r: NonNullable<Simulator['replay']>, wallDt: number): void {
+    const rec = this.recorder;
+    if (r.playing) {
+      r.t += wallDt * r.speed;
+      if (r.t >= rec.end) {
+        r.t = rec.end;
+        r.playing = false;
+      }
+    }
+    r.t = Math.max(rec.start, r.t);
+    rec.sample(r.t, this.physics.renderState);
+    this.replayBar?.update({ time: r.t - rec.start, duration: rec.duration, playing: r.playing, speed: r.speed });
+  }
+
+  /**
+   * Keys while a replay runs, before the flight controls and the shell see them: Space play / pause, Left / Right
+   * 2 s (10 s with Shift), , and . the speed, Escape or Shift+P back to the flight. The view keys (C, Shift+C, the
+   * look keys) and F8 / F9 pass; every other key is swallowed, so nothing moves a control of the held flight.
+   * Listening from the constructor on, ahead of every other module's capture listener; idle without a replay.
+   */
+  private readonly onReplayKey = (e: KeyboardEvent): void => {
+    const r = this.replay;
+    if (!r || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyC' || e.code === 'KeyV' || e.code === 'Backquote' || e.code === 'F8' || e.code === 'F9' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.code === 'Escape' || (e.code === 'KeyP' && e.shiftKey)) this.stopReplay();
+    else if (e.code === 'Space' || e.code === 'KeyP') { if (!e.repeat) this.replayToggle(); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') this.replaySeek(r.t + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 2));
+    else if (e.code === 'Comma' || e.code === 'Period') {
+      const i = REPLAY_SPEEDS.indexOf(r.speed as (typeof REPLAY_SPEEDS)[number]);
+      r.speed = REPLAY_SPEEDS[Math.min(REPLAY_SPEEDS.length - 1, Math.max(0, i + (e.code === 'Comma' ? -1 : 1)))];
+    }
+  };
 
   /**
    * Repair the aircraft in place (Shift+Backspace, the menu's Repair button, SimCommands.repair): damage cleared without
@@ -1734,7 +1840,9 @@ export class Simulator {
 
     // Simulated time requested this frame (0 while paused or held behind a curtain).
     // An ask() card (the Career's "Abandon the job?") takes the keys and the mouse flight: held while it is up.
-    const held = ctx.paused || this.holding || this.schoolHold || this.careerHold || s.ui.askOpen;
+    // An instant replay holds the simulation too: only what is drawn follows the recording (stepReplay below).
+    const replay = this.replay;
+    const held = ctx.paused || this.holding || this.schoolHold || this.careerHold || s.ui.askOpen || !!replay;
     const dt = held ? 0 : wallDt * ctx.timeScale;
     let subsystemDt = dt;
     this.run('input', s.input, dt);
@@ -1774,18 +1882,23 @@ export class Simulator {
     this.finishDemo();
     ctx.simTime = physics.time;
     if (physics.lastAdvance > 0) this.flown = true;
+    // The recorder keeps what was drawn while the flight ran; a replay writes a recorded state over it instead.
+    if (replay) this.stepReplay(replay, wallDt);
+    else if (physics.lastAdvance > 0) this.recorder.record(physics.renderState, physics.time);
+    // What the aircraft's and the cameras' animation advance by: the replay's own time while one runs.
+    const visualDt = replay ? (replay.playing ? wallDt * replay.speed : 0) : subsystemDt;
     this.saveClock += wallDt;
-    if (this.saveClock >= SAVE_INTERVAL_S) {
+    if (!replay && this.saveClock >= SAVE_INTERVAL_S) {
       this.saveClock = 0;
       this.persist();
     }
 
     applyPose(ctx.aircraftRoot, ctx.state.position, ctx.state.orientation);
     ctx.aircraftRoot.updateMatrixWorld(true);
-    this.run('aircraft', s.aircraft, subsystemDt);
+    this.run('aircraft', s.aircraft, visualDt);
     this.airframeVisibility.setHidden(ctx.aircraftRoot, isFixedPanel(ctx));
     s.ui.refreshPanel();
-    this.updateCamera(subsystemDt);
+    this.updateCamera(visualDt);
     this.run('sky', s.sky, subsystemDt);
     this.run('terrain', s.terrain, subsystemDt);
     this.run('airport', s.airport, subsystemDt);
@@ -1796,11 +1909,12 @@ export class Simulator {
       this.fail('panel', e);
     }
     // The Flight School: telemetry, runner, coach, safety, speech, UI models (needs the fresh panel readings).
-    if (this.training) this.run('training', this.training, subsystemDt);
+    // (Not during a replay: they would read a recorded state as the flight's.)
+    if (this.training && !replay) this.run('training', this.training, subsystemDt);
     if (this.traffic) this.run('traffic', this.traffic, subsystemDt);
     if (this.radio) this.run('radio', this.radio, subsystemDt);
     // The Career's job monitor (it reads frameSimDt: run= hands it the whole fast-forwarded time) and its strip.
-    if (this.career) this.run('career', this.career, subsystemDt);
+    if (this.career && !replay) this.run('career', this.career, subsystemDt);
     s.ui.demoFlying = !!this.demo && this.demo.outcome !== 'taken-over';
     this.run('aircraftWeather', this.aircraftWeather, subsystemDt);
     this.prefetchOrography();
@@ -2031,6 +2145,17 @@ export class Simulator {
       },
       /** Repair the aircraft in place (damage cleared, no restart); false with nothing to repair. */
       repair: () => sim.repairAircraft(),
+      /** Instant replay: start / stop, and its state (null: none running). */
+      replay: {
+        start: () => sim.startReplay(),
+        stop: () => sim.stopReplay(),
+        get state() {
+          return sim.replay ? { ...sim.replay, start: sim.recorder.start, end: sim.recorder.end } : null;
+        },
+        get recorded() {
+          return sim.recorder.duration;
+        },
+      },
       reset(id: ScenarioId) {
         // A scenario reset ends a lesson in progress ('abandoned', logged), as the menu's buttons do.
         sim.training?.end();

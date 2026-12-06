@@ -122,7 +122,7 @@ export interface SimPhysicsOptions {
 }
 
 /** Deep-copy plain data (numbers, booleans, strings, nested objects and arrays) from src into dst. */
-function copyInto<T extends object>(dst: T, src: T): T {
+export function copyInto<T extends object>(dst: T, src: T): T {
   for (const key of Object.keys(src) as (keyof T)[]) {
     const v = src[key];
     if (v !== null && typeof v === 'object') {
@@ -137,7 +137,7 @@ function copyInto<T extends object>(dst: T, src: T): T {
  * Make dst's keys and array lengths those of src (recursively): what copyInto leaves behind when the shape of the
  * state changes (a type swap: `rotorcraft` on a helicopter's state, the second engine of a twin).
  */
-function pruneTo(dst: object, src: object): void {
+export function pruneTo(dst: object, src: object): void {
   const d = dst as Record<string, unknown>;
   const s = src as Record<string, unknown>;
   if (Array.isArray(dst) && Array.isArray(src) && dst.length > src.length) dst.length = src.length;
@@ -800,6 +800,13 @@ export class SimPhysics {
     this.alpha = 1;
     this.publishRenderState();
     return done ?? 'air';
+  }
+
+  /** Put the flight model's state back into renderState, whole (after a replay wrote recorded states into it). */
+  refreshRenderState(): void {
+    this.alpha = 1;
+    this.publishRenderState();
+    pruneTo(this.renderState, this.fm.state);
   }
 
   private snapshot(): void {

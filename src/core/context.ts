@@ -79,6 +79,8 @@ export interface SimCommands {
   reset(scenario: ScenarioId): void;
   /** Repair the aircraft where it is (damage cleared, no restart); false when there was nothing to repair. */
   repair?(): boolean;
+  /** Start the instant replay of the last 90 s (sim/replay.ts); false when nothing is recorded yet. */
+  replay?(): boolean;
   setPaused(paused: boolean): void;
   setCameraMode(mode: CameraMode): void;
   setPanelView?(view: PanelView): void;
