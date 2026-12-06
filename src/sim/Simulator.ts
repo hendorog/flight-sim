@@ -342,7 +342,7 @@ export class Simulator {
     setSnowShift(this.params.snowShift ?? 0);
     // The world seed with it, before anything is built from the terrain.
     // (The replay's keys, listened for before every other module's - the UI, the radio - so that it sees them first.)
-    window.addEventListener('keydown', this.onReplayKey, true);
+    if (typeof window !== 'undefined') window.addEventListener('keydown', this.onReplayKey, true);
     setWorldSeed(chooseSeed(this.params, this.store).seed);
     setStartField(this.params.field);
     this.weather = applyEraWeather(defaultWeather(), era().weather);
@@ -1842,7 +1842,8 @@ export class Simulator {
     // An ask() card (the Career's "Abandon the job?") takes the keys and the mouse flight: held while it is up.
     // An instant replay holds the simulation too: only what is drawn follows the recording (stepReplay below).
     const replay = this.replay;
-    const held = ctx.paused || this.holding || this.schoolHold || this.careerHold || s.ui.askOpen || !!replay;
+    const flightHeld = ctx.paused || this.holding || this.schoolHold || this.careerHold || s.ui.askOpen;
+    const held = flightHeld || !!replay;
     const dt = held ? 0 : wallDt * ctx.timeScale;
     let subsystemDt = dt;
     this.run('input', s.input, dt);
