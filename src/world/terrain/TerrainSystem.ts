@@ -29,7 +29,7 @@ import { setTownSite, townSite } from './townMask';
 import { era, isPresent } from '../era/eraState';
 import { catchmentFlow, FLOW_MAP_HALF_M } from './catchmentFlow';
 import { createDamSpillwayRigs, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
-import { WorkerPool } from './workerPool';
+import { defaultPoolSize, takePrestartedPool, WorkerPool } from './workerPool';
 
 interface QualityPreset {
   grid: number;
@@ -168,11 +168,9 @@ export class TerrainSystem implements Subsystem {
       t0 = t;
       return Math.round(d);
     };
-    const threads = navigator.hardwareConcurrency || 4;
-    // A seeded world builds the full river/hillslope network in every tile worker (~600-900 MB per worker): capping the
-    // default pool at 4 workers avoids exhausting browser tab memory and L3 cache bandwidth across 8 simultaneous builds.
-    const maxWorkers = worldSeed() !== 0 ? 4 : 8;
-    this.pool = new WorkerPool(this.options.workers ?? Math.min(maxWorkers, Math.max(2, threads - 2)));
+    // (A seeded world's pool was started by main.ts, already building its copies of the world: workerPool.ts.)
+    const size = this.options.workers ?? defaultPoolSize(worldSeed() !== 0);
+    this.pool = takePrestartedPool(size) ?? new WorkerPool(size);
     // Keep woodland and crop fields off the valley town (the airport module builds it on the site
     // findTownSite picks for this terrain); the workers need it before their first job.
     // (Not in an era without the town, whatever the option says.)

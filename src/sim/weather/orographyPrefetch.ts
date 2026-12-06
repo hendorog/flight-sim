@@ -36,6 +36,28 @@ interface Want {
 
 const solKey = (ti: number, tj: number, key: string): string => `${ti},${tj}:${key}`;
 
+
+const spawn = (): Worker => new Worker(new URL('./orographyWorker.ts', import.meta.url), { type: 'module', name: 'orography' });
+let early: Worker | null = null;
+
+/**
+ * Start the worker before the Simulator exists (main.ts, a seeded world) and send it the world `setup`: it builds its
+ * copy of the world alongside the main thread's and the terrain workers' (terrain/workerPool.ts prestartPool), not
+ * after them. Resolves once the worker has begun. The OrographyPrefetch made next takes it over; its own setup() repeats the era and seed (nothing rebuilt).
+ */
+export function prestartOrography(setup: WorkerSetup): Promise<void> {
+  early?.terminate();
+  const w = (early = spawn());
+  w.postMessage(setup);
+  // Resolves once it has begun (or after 8 s): the main thread's own build would otherwise hold its first message back.
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 8000);
+    w.onmessage = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+  });
+}
 export class OrographyPrefetch implements OrographySource {
   readonly sync = false;
   /** Bumped on every solution received (OrographySource.version). */
@@ -51,8 +73,12 @@ export class OrographyPrefetch implements OrographySource {
   readonly timings: { tile: string; solveMs: number; terrainMs: number }[] = [];
 
   constructor() {
-    this.worker = new Worker(new URL('./orographyWorker.ts', import.meta.url), { type: 'module', name: 'orography' });
-    this.worker.onmessage = (e: MessageEvent<OrographyReply>) => this.receive(e.data);
+    this.worker = early ?? spawn();
+    early = null;
+    this.worker.onmessage = (e: MessageEvent<OrographyReply | { kind: 'setupStart' }>) => {
+      // (The worker's note that it has begun a setup is prestartOrography's; not a solution.)
+      if (!('kind' in e.data)) this.receive(e.data);
+    };
     this.worker.onerror = (e) => {
       console.error('[orography] worker error', e.message);
       this.inflight = null;

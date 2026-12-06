@@ -12,6 +12,10 @@ import { chooseSeed } from './sim/seedChoice';
 import { chooseEra } from './sim/eraChoice';
 import { browserStore } from './sim/resume';
 import { prepareSeededModel, rememberSeededModel } from './world/terrain/macroCache';
+import { providedSeededModel } from './world/terrain/heightfield';
+import { prestartPool } from './world/terrain/workerPool';
+import type { WorkerSetup } from './world/terrain/terrainWorker';
+import { prestartOrography } from './sim/weather/orographyPrefetch';
 
 async function start(): Promise<void> {
   const tStart = performance.now();
@@ -28,6 +32,10 @@ async function start(): Promise<void> {
     // (For the automation API and boot measurements.)
     (window as unknown as { __terrainModel?: unknown }).__terrainModel = { ...prep, totalMs: performance.now() - t0 };
     console.info(`[boot] terrain model for seed ${seed}: ${prep.source}, ${Math.round(performance.now() - t0)} ms`);
+    // The workers build their copies of the world while this thread builds its own (the Simulator's constructor),
+    // not after it: started here, with the model just prepared, and each one begun before this thread blocks.
+    const setup: WorkerSetup = { kind: 'setup', town: null, era: chooseEra(params, store).id, seed, snowShift: params.snowShift ?? 0, model: providedSeededModel() };
+    await Promise.all([prestartPool(setup), prestartOrography(setup)]);
     note.remove();
   }
   const t1 = performance.now();

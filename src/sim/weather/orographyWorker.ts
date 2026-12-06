@@ -17,6 +17,8 @@ setTerrainTag(terrainHeight, terrainGenerationTag);
 self.onmessage = (e: MessageEvent<OrographyJob | WorkerSetup>) => {
   const m = e.data;
   if (m.kind === 'setup') {
+    // (Begun: prestartOrography waits for this before the main thread blocks on its own world build.)
+    (self as unknown as Worker).postMessage({ kind: 'setupStart' });
     setEra(m.era);
     setSnowShift(m.snowShift ?? 0);
     provideSeededModel(m.model ?? null);

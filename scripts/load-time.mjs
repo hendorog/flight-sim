@@ -6,6 +6,8 @@
 //
 //   query     e.g. "seed=42&scenario=cruise" (default "scenario=runway"); resume=0&hints=0 are added
 //   --dist    serve the production build (run `npm run build` first) instead of the dev server
+//   --profile CPU-profile the page's main thread over the last run's boot: functions by self and inclusive time,
+//             all of it and from the 'Terrain' phase on
 //   --cold    a fresh browser profile each run (no IndexedDB terrain model, no HTTP cache); default: the first run
 //             is cold and the later ones reuse the profile (warm)
 // Prints one line per run and the phase table of the last run.
@@ -22,7 +24,7 @@ const argv = process.argv.slice(2);
 const flags = {};
 const positional = [];
 for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--dist' || argv[i] === '--cold') flags[argv[i].slice(2)] = true;
+  if (argv[i] === '--dist' || argv[i] === '--cold' || argv[i] === '--profile') flags[argv[i].slice(2)] = true;
   else if (argv[i].startsWith('--')) flags[argv[i].slice(2)] = argv[++i];
   else positional.push(argv[i]);
 }
@@ -43,12 +45,34 @@ try {
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
     if (flags['cpu-throttle']) { const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(flags['cpu-throttle']) }); }
+    const prof = flags.profile && run === runs - 1 ? await ctx.newCDPSession(p) : null;
+    if (prof) { await prof.send('Profiler.enable'); await prof.send('Profiler.setSamplingInterval', { interval: 1000 }); await prof.send('Profiler.start'); }
     await p.goto(`http://127.0.0.1:${port}/index.html?${query}`, { waitUntil: 'commit' });
     await p.waitForFunction(() => window.__ready === true && !!window.__sim, null, { timeout: 300000 });
     const r = await p.evaluate(() => ({
       ready: performance.now(), boot: window.__bootStart, model: window.__terrainModel ?? null, phases: window.__sim.bootPhases,
-      terrain: window.__sim.systems.terrain.initTiming ?? null, warmUp: window.__sim.warmUpMs,
+      terrain: window.__sim.systems.terrain.initTiming ?? null, warmUp: window.__sim.warmUpMs, workers: window.__sim.systems.terrain.pool?.setupMs ?? [], jobs: window.__sim.systems.terrain.pool?.jobStats ?? {},
     }));
+    if (prof) {
+      const { profile } = await prof.send('Profiler.stop');
+      const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+      const name = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('?')[0].split('/').slice(-2).join('/')}:${n.callFrame.lineNumber + 1}`;
+      // Profile timestamps are microseconds on the trace clock; phases are page ms: aligned at the profile's end = now.
+      const end = profile.endTime, nowMs = r.ready;
+      const report = (fromMs, toMs, title) => {
+        const self = new Map();
+        let t = profile.startTime;
+        profile.samples.forEach((id, i) => { t += profile.timeDeltas[i]; const pageMs = nowMs - (end - t) / 1000; if (pageMs >= fromMs && pageMs < toMs) self.set(id, (self.get(id) ?? 0) + profile.timeDeltas[i] / 1000); });
+        const incl = new Map();
+        const walk = (id) => { let v = self.get(id) ?? 0; for (const c of byId.get(id).children ?? []) v += walk(c); incl.set(id, v); return v; };
+        walk(profile.nodes[0].id);
+        const agg = (m) => { const a = new Map(); for (const [id, v] of m) { const k = name(byId.get(id)); a.set(k, (a.get(k) ?? 0) + v); } return [...a].sort((x, y) => y[1] - x[1]).slice(0, 22).map(([k, v]) => `${v.toFixed(0).padStart(7)} ms  ${k}`).join('\n'); };
+        console.log(`\n== main thread, ${title}\n-- self\n${agg(self)}\n-- inclusive\n${agg(incl)}`);
+      };
+      const terrainAt = r.phases.find((ph) => ph.label.startsWith('Terrain'))?.at ?? 0;
+      const afterTerrain = r.phases[r.phases.findIndex((ph) => ph.label.startsWith('Terrain')) + 1]?.at ?? r.ready;
+      report(terrainAt, afterTerrain, 'the Terrain phase');
+    }
     const flyable = r.phases.at(-1).at;
     console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
     last = r;
@@ -60,7 +84,8 @@ try {
   for (let i = 0; i + 1 < last.phases.length; i++) rows.push([last.phases[i].label, last.phases[i + 1].at - last.phases[i].at]);
   console.log('\nphase                                                        ms');
   for (const [label, ms] of rows) console.log(`${String(label).padEnd(58)} ${String(Math.round(ms)).padStart(6)}`);
-  console.log(`\nterrain init: ${JSON.stringify(last.terrain)}  shader warm-up ${Math.round(last.warmUp)} ms`);
+  console.log(`\nterrain init: ${JSON.stringify(last.terrain)}  shader warm-up ${Math.round(last.warmUp)} ms  worker setups ${last.workers.map((m) => Math.round(m)).join(', ')} ms`);
+  console.log(`worker jobs by __ready: ${Object.entries(last.jobs).map(([k, v]) => `${k} ${v.count} x ${(v.ms / v.count).toFixed(1)} ms (max ${Math.round(v.maxMs)}, total ${Math.round(v.ms)})`).join('; ')}`);
 } finally {
   rmSync(profile, { recursive: true, force: true });
   await (server.close?.() ?? server.httpServer?.close());
