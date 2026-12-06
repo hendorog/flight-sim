@@ -28,8 +28,9 @@ import { rillsOn } from './rillShader';
 import { setTownSite, townSite } from './townMask';
 import { era, isPresent } from '../era/eraState';
 import { catchmentFlow, FLOW_MAP_HALF_M } from './catchmentFlow';
-import { createDamSpillwayRigs, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
+import { createDamSpillwayRigs, createDamTailChannelGeometries, createFallGeometries, createReservoirGeometries, createRiverGeometry, createRiverNetworkGeometries, createWaterGeometry, createWaterMaterial, SMALL_RIBBON_RANGE, waterFlows, type DamSpillwayRig, type SmallRibbonChunk, type WaterUniforms } from './water';
 import { defaultPoolSize, takePrestartedPool, WorkerPool } from './workerPool';
+import { setDamTailChannels } from './damTailChannel';
 
 interface QualityPreset {
   grid: number;
@@ -183,6 +184,8 @@ export class TerrainSystem implements Subsystem {
       setCorridorClearings(null);
     }
     catchmentFlow.configureWorld(infraPlan?.dams ?? []);
+    // (The dams' tail channels, before the river ribbons are built: the ribbons stop at their end sills.)
+    setDamTailChannels(infraPlan?.dams ?? []);
     this.pool.broadcast({
       kind: 'setup',
       town: townSite(),
@@ -232,6 +235,12 @@ export class TerrainSystem implements Subsystem {
       for (const g of createReservoirGeometries(infraPlan.dams)) {
         const m = new THREE.Mesh(g, this.waterMaterial);
         m.name = 'hydro-reservoir';
+        this.reservoirs.push(m);
+        this.waterGroup.add(m);
+      }
+      for (const g of createDamTailChannelGeometries(infraPlan.dams)) {
+        const m = new THREE.Mesh(g, this.waterMaterial);
+        m.name = 'hydro-tail-channel';
         this.reservoirs.push(m);
         this.waterGroup.add(m);
       }

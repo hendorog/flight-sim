@@ -2020,6 +2020,10 @@ export class Simulator {
         get summary() {
           return catchmentFlow.summary;
         },
+        /** The hydro dams sited in this world (position, heading, levels; without the reservoir grids). */
+        get dams() {
+          return catchmentFlow.sites.map(({ reservoir: _r, ...d }) => d);
+        },
         setRunoff(mult: number | null) {
           catchmentFlow.setRunoffOverride(mult);
           return catchmentFlow.summary;
