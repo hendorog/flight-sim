@@ -1248,7 +1248,8 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     const P = pre[li];
     chanCheck.arr(a.north).arr(a.east).arr(a.s).arr(a.area).arr(a.level).arr(a.halfWidth).arr(a.belt).arr(a.wavelength).arr(a.floodplain).arr(a.influence).arr(a.ground).arr(a.gapR).arr(a.gapL).arr(P.level).arr(P.wet).arr(P.pinned).arr(P.poolOf).num(lines[li].joins);
   }
-  const chanStage = takeStage<{ rivers: typeof rivers; oxbows: typeof oxbows; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number }; floorAx: typeof floorAx }>('riverChannels', chanCheck.value);
+  // (Let go of once applied: the closures below would hold the payload's superseded arrays for the world's lifetime.)
+  let chanStage = takeStage<{ rivers: typeof rivers; oxbows: typeof oxbows; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number }; floorAx: typeof floorAx }>('riverChannels', chanCheck.value);
   const tChan0 = performance.now();
   if (chanStage) {
     rivers.push(...chanStage.rivers);
@@ -1259,6 +1260,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     chanStage.floorAx.forEach((v, li) => (floorAx[li] = v));
     endTrims.n = chanStage.trims.n;
     endTrims.m = chanStage.trims.m;
+    chanStage = null;
   } else {
   for (let li = 0; li < lines.length; li++) {
     const a = axes[li];
@@ -1525,11 +1527,12 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   for (const pool of mask.pools) traceCheck.num(pool.level);
   for (const r of rivers) traceCheck.arr(r.north).arr(r.east).arr(r.s).arr(r.level).arr(r.halfWidth);
   type TraceStage = { traced: ReturnType<typeof traceStreams>; ponds: Array<[number[], number[], number, number]> };
-  const traceStage = takeStage<TraceStage>('streamTrace', traceCheck.value);
+  let traceStage = takeStage<TraceStage>('streamTrace', traceCheck.value);
   let traced: ReturnType<typeof traceStreams>;
   if (traceStage) {
     for (const pond of traceStage.ponds) mask.addPond(...pond);
     traced = traceStage.traced;
+    traceStage = null;
   } else {
     const ponds: TraceStage['ponds'] = [];
     const addPond = mask.addPond;
@@ -1584,12 +1587,13 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   const threadCheck = new StageCheck().num(nR).num(traced.streams.length);
   for (const st of traced.streams) threadCheck.arr(st.north).arr(st.east).arr(st.s).arr(st.level).arr(st.halfWidth).arr(st.area).arr(st.breach).arr(st.cut).num(st.joins).num(st.joinS).num(st.held).num(st.pool).str(st.end);
   for (const r of rivers) threadCheck.arr(r.north).arr(r.east).arr(r.s).arr(r.level).arr(r.halfWidth);
-  const threadStage = takeStage<{ streams: StreamLine[]; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number } }>('streamThreads', threadCheck.value);
+  let threadStage = takeStage<{ streams: StreamLine[]; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number } }>('streamThreads', threadCheck.value);
   if (threadStage) {
     threadStage.streams.forEach((st, j) => Object.assign(traced.streams[j], st));
     threadStage.room.forEach((room, j) => { if (room) lineRoom[nR + j] = room; });
     endTrims.n = threadStage.trims.n;
     endTrims.m = threadStage.trims.m;
+    threadStage = null;
   } else {
     const tS0 = performance.now();
     const ns = traced.streams.length;
@@ -2209,6 +2213,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     joinKeepOf = formStage.joinKeep;
     mouthTailOf = formStage.mouthTail;
     glacialOf = formStage.glacial;
+    formStage = null;
   } else {
   const tForm0 = performance.now();
   /** Each line's law per sample (catchment for its width, gradient, room each side, bend), then its widths. */

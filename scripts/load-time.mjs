@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
+import { execSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -76,8 +77,13 @@ try {
       report(terrainAt, afterTerrain, 'the Terrain phase');
     }
     if (flags.shot) { await new Promise((res) => setTimeout(res, 2500)); await p.screenshot({ path: `${flags.shot}-${run + 1}.png` }); }
+    // The browser's memory for this load: the resident sets of every process of this profile, summed, GB.
+    let rss = 0;
+    try {
+      for (const line of execSync('ps -eo rss=,args=', { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')) if (line.includes(profile)) rss += Number(line.trim().split(/\s+/)[0]) || 0;
+    } catch { /* no ps */ }
     const flyable = r.phases.at(-1).at;
-    console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
+    console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s  memory ${(rss / 1048576).toFixed(1)} GB${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
     last = r;
     await ctx.close();
   }
