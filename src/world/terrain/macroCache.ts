@@ -39,6 +39,8 @@ let cacheOn = true;
  * cache entry handed over had stages under it. */
 let codeHash: string | null = null;
 let cachedStages = false;
+/** The era of this load's world (part of the entries' ids). */
+let eraId: EraId = 'present';
 
 /**
  * Get the seed's model cells (the cache, else a worker) and hand them to this thread's next build. `cache` false
@@ -49,6 +51,7 @@ export async function prepareSeededModel(seed: number, era: EraId, cache = true,
   cacheOn = cache;
   cachedKey = null;
   codeHash = code;
+  eraId = era;
   cachedStages = false;
   if (seed === 0) return (modelPrep = { seed, source: 'none', ms: 0 });
   try {
@@ -83,6 +86,8 @@ export function rememberSeededModel(): void {
   cachedKey = m.key;
   cachedStages = cachedStages || newStages;
   void writeCached(copyOf(m));
+  // (Stored: this thread holds the stages no longer. A worker respawned later builds its world without them.)
+  m.stages = null;
 }
 
 /** A copy of the model to store (this thread's build keeps its own arrays). */
@@ -166,7 +171,8 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 }
 
-const entryId = (seed: number): string => `${seed}:${MODEL_VERSION}`;
+/** One entry a seed and era (the model's slopes and the build's stages are the era's own). */
+const entryId = (seed: number): string => `${seed}:${eraId}:${MODEL_VERSION}`;
 
 async function readCached(seed: number): Promise<SeededModel | null> {
   const db = await openDb();
@@ -225,6 +231,8 @@ async function writeCached(m: SeededModel): Promise<void> {
     }
     const store = tx.objectStore(STORE);
     store.put(entry);
+    // (An entry from before the era was part of the id is never read again.)
+    store.delete(`${m.seed}:${MODEL_VERSION}`);
     // The stages are hundreds of MB a world: only the STAGE_SEEDS worlds stored last are kept (a small list of them is
     // kept beside the entries; an older world's whole entry goes, and its next load works it out again).
     if (entry.stages) {

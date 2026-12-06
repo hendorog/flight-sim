@@ -114,9 +114,18 @@ function builds(seed: number, taken: string[][]): Record<string, string>[] {
   build();
   taken.push([...stageStats.taken]);
   const third = fingerprint();
+  // And as a worker or a load from the cache builds: taking the payload itself, keeping nothing to hand on.
+  setStageCapture(false);
+  setWorldSeed(0);
+  provideSeededModel(handed(m2));
+  build();
+  taken.push([...stageStats.taken]);
+  const inPlace = fingerprint();
+  if (seededModel()?.stages) throw new Error('a build that keeps no stages handed some on');
+  setStageCapture(true);
   provideSeededModel(null);
   (globalThis as unknown as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nSTAGECACHE seed ${seed}: builds ${ms.join(' / ')} ms; taken ${taken[1].join(', ')}\n`);
-  return [fresh, second, third];
+  return [fresh, second, third, inPlace];
 }
 
 afterAll(() => {
@@ -126,6 +135,28 @@ afterAll(() => {
   setWorldSeed(0);
 });
 
+describe('stages are never taken across world settings', () => {
+  it('a present-day model handed to a Cretaceous build of the same seed changes nothing of it', { timeout: 900_000 }, () => {
+    setStageCapture(true);
+    setEra('present');
+    setWorldSeed(0);
+    provideSeededModel(null);
+    setWorldSeed(42);
+    const present = handed(seededModel());
+    expect(Object.keys(present.stages ?? {}).length).toBeGreaterThan(0);
+    setWorldSeed(0);
+    setEra('cretaceous');
+    setWorldSeed(42);
+    const fresh = fingerprint();
+    setWorldSeed(0);
+    provideSeededModel(present);
+    setWorldSeed(42);
+    expect(stageStats.taken).toEqual([]);
+    expect(fingerprint()).toEqual(fresh);
+    provideSeededModel(null);
+  });
+});
+
 describe('a seeded world from a handed-over model is the world built from scratch', () => {
   const only = (globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env.STAGE_SEEDS;
   const cases: [number, 'present' | 'cretaceous'][] = only ? only.split(',').map((v): [number, 'present'] => [Number(v), 'present']) : [[42, 'present'], [7, 'present'], [42, 'cretaceous']];
@@ -133,7 +164,7 @@ describe('a seeded world from a handed-over model is the world built from scratc
     it(`seed ${seed}, ${eraId}`, { timeout: 900_000 }, () => {
       setEra(eraId);
       const taken: string[][] = [];
-      const [fresh, second, third] = builds(seed, taken);
+      const [fresh, second, third, inPlace] = builds(seed, taken);
       const differs = (a: Record<string, string>): string[] => Object.keys(fresh).filter((k) => a[k] !== fresh[k]);
       (globalThis as unknown as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nSTAGEDIFF second [${differs(second)}] third [${differs(third)}]\n`);
       {
@@ -152,6 +183,8 @@ describe('a seeded world from a handed-over model is the world built from scratc
       expect(Object.keys(fresh).length).toBeGreaterThan(5);
       expect(second).toEqual(fresh);
       expect(third).toEqual(fresh);
+      expect(inPlace).toEqual(fresh);
+      expect(taken[3]).toEqual(taken[1]);
       // The builds from a model took its stages; the fresh one worked them out.
       expect(taken[0]).toEqual([]);
       expect(taken[1].length).toBeGreaterThan(0);

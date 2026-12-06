@@ -960,7 +960,9 @@ function buildWater(): void {
     const sp = slopeParams();
     slopeGully = sp.gully;
     slopeFine = sp.fine;
-    const key = `${modelKey(inputs)}-${slopeKey(sp)}`;
+    // (With the era: the cells are worked out without its volcano, but the slopes and the streams' raster handed over
+    // with them are graded from its rivers' floors - another era's are another world's.)
+    const key = `${modelKey(inputs)}-${slopeKey(sp)}-${era().id}`;
     const handed = providedModel && providedModel.seed === worldSeed() && providedModel.key === key ? providedModel : null;
     const given = handed ? handed.lattice : null;
     const t0 = performance.now();
@@ -1005,7 +1007,7 @@ function buildWater(): void {
     // with the cells, or worked out here: the model worker stops there): so the rivers' levels, read next, are those of
     // the model's floors, and the streams are traced down the slopes' valleys.
     // (The network's stages already worked out for these cells, if they were handed over with them: buildStages.ts.)
-    beginStages(handed?.stages ?? null);
+    beginStages(handed?.stages ?? null, `${worldSeed()}|${era().id}|${snowShiftM()}|${key}`);
     try {
       presentHydro = buildNetworkHydrology(naturalHeight, drainage, mask, eroded.valley, naturalHeightSmooth, (axes) => {
         markCourse(eroded, axes, byLake);

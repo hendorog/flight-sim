@@ -36,8 +36,10 @@ async function start(): Promise<void> {
       ? await fetch('/__terrain-code', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null), () => null)
       : __TERRAIN_CODE__ || null;
     // (This thread's build keeps the stages it works out, to be stored for later loads, when they can be keyed.)
-    setStageCapture(!!code && /^[0-9a-f]{20}$/.test(code));
     const prep = await prepareSeededModel(seed, chooseEra(params, store).id, new URLSearchParams(location.search).get('modelcache') !== '0', code && /^[0-9a-f]{20}$/.test(code) ? code : null);
+    // This thread's build keeps the stages it works out, to be stored for later loads, when there is a hash to store
+    // them under and the cache had none for it (with them handed over, the build takes them as they are).
+    setStageCapture(!!code && /^[0-9a-f]{20}$/.test(code) && !providedSeededModel()?.stages);
     // (For the automation API and boot measurements.)
     (window as unknown as { __terrainModel?: unknown }).__terrainModel = { ...prep, totalMs: performance.now() - t0, stages: Object.keys(providedSeededModel()?.stages ?? {}) };
     console.info(`[boot] terrain model for seed ${seed}: ${prep.source}, ${Math.round(performance.now() - t0)} ms`);

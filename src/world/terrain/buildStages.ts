@@ -23,36 +23,50 @@ let captured: StagePayloads | null = null;
 /** The stages the last build took from a handed-over model, and those it worked out (boot measurements, tests). */
 export const stageStats: { taken: string[]; built: string[] } = { taken: [], built: [] };
 
-/** Before a build: the payloads handed over for it (null: none), and a fresh set to keep its own in. */
-export function beginStages(p: StagePayloads | null): void {
+/** What every stage's check of this build begins with: the world's own settings (beginStages). */
+let world = '';
+
+/** Before a build: the payloads handed over for it (null: none), a fresh set to keep its own in, and the world's
+ * settings (seed, era, snow line, the model's input key): no stage is taken across any of them. */
+export function beginStages(p: StagePayloads | null, settings: string): void {
   provided = p;
   captured = {};
+  world = settings;
   stageStats.taken = [];
   stageStats.built = [];
 }
 
-/** After a build: the payloads to hand on (those taken, as they were handed over, and those worked out), null if none. */
+/** After a build: the payloads to hand on (those taken, as they were handed over, and those worked out), where the
+ * build keeps them (setStageCapture); null otherwise - what it took it wrote on, and is not handed on. */
 export function endStages(): StagePayloads | null {
   const c = captured;
   provided = null;
   captured = null;
-  return c && Object.keys(c).length > 0 ? c : null;
+  return captureOn && c && Object.keys(c).length > 0 ? c : null;
 }
 
-/** A stage's handed-over output for exactly these inputs, as a copy the build may write on; null: work it out. */
+/**
+ * A stage's handed-over output for exactly these inputs and settings; null: work it out. Where the build keeps its
+ * stages the output is a copy and the payload is handed on as it came; elsewhere (a worker, a load from the cache) the
+ * build takes the payload itself and writes on it, and it is forgotten here: no second copy of hundreds of MB.
+ */
 export function takeStage<T>(name: string, check: string): T | null {
   const p = provided?.[name];
-  if (!p || p.check !== check) return null;
-  if (captured) captured[name] = p;
+  if (!p || p.check !== `${world}|${check}`) return null;
   stageStats.taken.push(name);
-  return structuredClone(p.data) as T;
+  if (captureOn) {
+    if (captured) captured[name] = p;
+    return structuredClone(p.data) as T;
+  }
+  delete provided![name];
+  return p.data as T;
 }
 
 /** Keep a stage's output as it stands now (copied: the build goes on writing on its arrays), where that was asked for
  * (setStageCapture). */
 export function keepStage(name: string, check: string, data: unknown): void {
   stageStats.built.push(name);
-  if (captured && captureOn) captured[name] = { check, data: structuredClone(data) };
+  if (captured && captureOn) captured[name] = { check: `${world}|${check}`, data: structuredClone(data) };
 }
 
 /** A hash of a stage's inputs: numbers by their float64 bytes, arrays with their lengths, strings (FNV-1a, two lanes). */
