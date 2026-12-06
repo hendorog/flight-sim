@@ -17,6 +17,8 @@ import { prestartPool } from './world/terrain/workerPool';
 import type { WorkerSetup } from './world/terrain/terrainWorker';
 import { prestartOrography } from './sim/weather/orographyPrefetch';
 
+declare const __TERRAIN_CODE__: string;
+
 async function start(): Promise<void> {
   const tStart = performance.now();
   const params = parseParams(location.search);
@@ -28,9 +30,13 @@ async function start(): Promise<void> {
     note.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;color:#bbb;font:16px system-ui,sans-serif';
     document.body.append(note);
     const t0 = performance.now();
-    const prep = await prepareSeededModel(seed, chooseEra(params, store).id, new URLSearchParams(location.search).get('modelcache') !== '0');
+    // The terrain source's hash: the key the cached build stages are stored and used under (vite.config.ts).
+    const code: string | null = import.meta.env.DEV
+      ? await fetch('/__terrain-code', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null), () => null)
+      : __TERRAIN_CODE__ || null;
+    const prep = await prepareSeededModel(seed, chooseEra(params, store).id, new URLSearchParams(location.search).get('modelcache') !== '0', code && /^[0-9a-f]{20}$/.test(code) ? code : null);
     // (For the automation API and boot measurements.)
-    (window as unknown as { __terrainModel?: unknown }).__terrainModel = { ...prep, totalMs: performance.now() - t0 };
+    (window as unknown as { __terrainModel?: unknown }).__terrainModel = { ...prep, totalMs: performance.now() - t0, stages: Object.keys(providedSeededModel()?.stages ?? {}) };
     console.info(`[boot] terrain model for seed ${seed}: ${prep.source}, ${Math.round(performance.now() - t0)} ms`);
     // The workers build their copies of the world while this thread builds its own (the Simulator's constructor),
     // not after it: started here, with the model just prepared, and each one begun before this thread blocks.

@@ -1240,7 +1240,27 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
   // --- Channels: the law's thread about the axis (channelForm.ts), some loops cut off as oxbows; a tributary's end on its parent's channel.
   const rivers: Array<RiverLine & { valleyS: Float64Array }> = [];
   const oxbows: Array<{ north: Float64Array; east: Float64Array; level: number; halfWidth: number; depth: number }> = [];
+  // (A stage of the build, buildStages.ts: it reads each line's axis and what its levels were read from, and leaves the
+  // rivers, the oxbows, each river's room and the end trims' count.)
+  const chanCheck = new StageCheck().num(lines.length);
+  for (let li = 0; li < lines.length; li++) {
+    const a = axes[li];
+    const P = pre[li];
+    chanCheck.arr(a.north).arr(a.east).arr(a.s).arr(a.area).arr(a.level).arr(a.halfWidth).arr(a.belt).arr(a.wavelength).arr(a.floodplain).arr(a.influence).arr(a.ground).arr(a.gapR).arr(a.gapL).arr(P.level).arr(P.wet).arr(P.pinned).arr(P.poolOf).num(lines[li].joins);
+  }
+  const chanStage = takeStage<{ rivers: typeof rivers; oxbows: typeof oxbows; room: Array<(typeof lineRoom)[number] | null>; trims: { n: number; m: number }; roomAx: typeof roomAx; lawAx: typeof lawAx; floorAx: typeof floorAx }>('riverChannels', chanCheck.value);
   const tChan0 = performance.now();
+  if (chanStage) {
+    rivers.push(...chanStage.rivers);
+    oxbows.push(...chanStage.oxbows);
+    chanStage.room.forEach((room, li) => { if (room) lineRoom[li] = room; });
+    // (What laying each river left for the valleys' floors and the streams' routing: layRiver.)
+    chanStage.roomAx.forEach((v, li) => (roomAx[li] = v));
+    chanStage.lawAx.forEach((v, li) => (lawAx[li] = v));
+    chanStage.floorAx.forEach((v, li) => (floorAx[li] = v));
+    endTrims.n = chanStage.trims.n;
+    endTrims.m = chanStage.trims.m;
+  } else {
   for (let li = 0; li < lines.length; li++) {
     const a = axes[li];
     const total = a.s[a.s.length - 1];
@@ -1382,6 +1402,8 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     }
     rivers.push({ north: Float64Array.from(north), east: Float64Array.from(east), level, halfWidth, s, valleyS: Float64Array.from(valleyS) });
     levelProbe.on?.('chan', li, rivers[li]);
+  }
+  keepStage('riverChannels', chanCheck.value, { rivers, oxbows, room: lines.map((_, li) => lineRoom[li] ?? null), trims: { n: endTrims.n, m: endTrims.m }, roomAx, lawAx, floorAx });
   }
 
   formMs.chan = performance.now() - tChan0;

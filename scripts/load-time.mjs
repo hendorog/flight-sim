@@ -80,7 +80,7 @@ try {
     await ctx.close();
   }
   const rows = [['modules loaded, script starts', last.boot.scriptAt]];
-  if (last.model) rows.push([`terrain model (${last.model.source})`, last.model.totalMs]);
+  if (last.model) rows.push([`terrain model (${last.model.source}; stages ${(last.model.stages ?? []).join(", ") || "none"})`, last.model.totalMs]);
   rows.push(['world build in the constructor (main thread)', last.boot.worldBuildMs]);
   for (let i = 0; i + 1 < last.phases.length; i++) rows.push([last.phases[i].label, last.phases[i + 1].at - last.phases[i].at]);
   console.log('\nphase                                                        ms');
