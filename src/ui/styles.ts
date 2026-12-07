@@ -266,18 +266,6 @@ ${FLIGHT_CUES_CSS}
 #fsui .timebar { position: relative; height: 10px; border-radius: 5px; margin: 6px 0 2px;
   background: linear-gradient(to right, #0b1530 0%, #0b1530 17%, #f39a5a 25%, #8cc8f2 35%, #8cc8f2 65%, #f38a4a 75%, #0b1530 83%, #0b1530 100%); }
 
-/* ---------------- Loading ---------------- */
-#fsui .loading { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at 50% 120%, #33506e 0%, #111a26 55%, #070a0f 100%); transition: opacity .6s; }
-#fsui .loading.done { opacity: 0; }
-#fsui .loading .title { font-size: 34px; font-weight: 700; letter-spacing: .02em; }
-#fsui .loading .tag { color: var(--fg-dim); margin: 6px 0 34px; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
-#fsui .loading .track { width: min(420px, 70vw); height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
-#fsui .loading .track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #b8ecff); transition: width .25s; }
-#fsui .loading .label { margin-top: 12px; color: var(--fg-dim); font-size: 12px; min-height: 16px; }
-#fsui .loading .tip { position: absolute; bottom: 42px; left: 50%; transform: translateX(-50%); width: min(620px, 86vw); text-align: center;
-  color: rgba(238,243,248,.62); font-size: 13px; line-height: 1.5; }
-
 /* ---------------- Crash dialog ---------------- */
 #fsui .crash { width: min(440px, calc(100vw - 32px)); padding: 28px; text-align: center; }
 #fsui .crash .icon { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center;

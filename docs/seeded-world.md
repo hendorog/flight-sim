@@ -126,6 +126,21 @@ chose the full drainage generator. What any seed but 0 now gets:
 
 Seed 0 is untouched (present guard passes; the home field, its layout and markings are seed 0's). `tests/terrain/seededWorld.test.ts` sweeps five seeds.
 
+Build stages kept (2026-12-06, `src/world/terrain/buildStages.ts`): the outputs of the network build's four most
+expensive stages (the river channels, the stream trace, the stream threads, the form pass: about three quarters of the
+build) go with the model the build hands on (`SeededModel.stages`). The browser's cache (`macroCache.ts`, IndexedDB)
+stores them with the model's cells and a later load's build takes them, on the main thread and in every worker: the
+build is then about 6 s a thread instead of 18-24 s, and seed 42 is flyable in about 18 s instead of 35 s
+(`node scripts/load-time.mjs "seed=42" --runs 3`: runs 2 and 3 are warm). The first load of a seed, and the first
+after any change to the terrain's source, is as before (about 45 s): the stages are stored under a hash of every file
+in `src/world` and `src/core` (`vite.config.ts` terrainCode: a constant in the production build, asked of the dev
+server at each load), each stage is only taken for a hash of the very inputs it was worked out from, and a world built
+from them is the world built from scratch bit for bit (`tests/terrain/stageCache.test.ts`: every channel array, the
+falls, the lakes and the ground at 700,000 points, two seeds and both eras). They are large (about 360 MB for seed
+42): the cache keeps the three worlds stored last. Adding a stage: its whole effect must be data written after it -
+watch for arrays shared with the lines (the braid twins read their line's own level array) and for what helper
+closures leave behind (layRiver's floorAx).
+
 Cost (2026-12, after the river rounds): the build is now about 18 s per thread (seed 42), spread through the river
 network; the terrain and orography workers start theirs from main.ts alongside the main thread's
 (workerPool.ts prestartPool), so a load is one build long, about 35 s to flyable (`node scripts/load-time.mjs

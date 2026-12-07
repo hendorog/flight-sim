@@ -40,6 +40,9 @@ export type WorkerSetup = {
   seed: number;
   snowShift?: number;
   model?: SeededModel | null;
+  /** The worker already has this seed's world (it was set up before): `model` is left out and the one handed over then
+   * stays (WorkerPool.broadcast: the cells and the build's stages are hundreds of MB to copy). */
+  sameWorld?: boolean;
 };
 
 /** Notes a worker posts besides job results: it has begun a setup, and finished it (its time, ms). */
@@ -55,7 +58,7 @@ self.onmessage = (e: MessageEvent<{ id: number; job: WorkerJob } | WorkerSetup>)
       setSnowShift(e.data.snowShift ?? 0);
       // A seeded world's macro model cells as the main thread built them (heightfield.ts provideSeededModel): this
       // worker's build takes them instead of working the model out again.
-      provideSeededModel(e.data.model ?? null);
+      if (!e.data.sameWorld) provideSeededModel(e.data.model ?? null);
       // The world seed before the town mask (rebuilds the noise tables and the rivers when it changes).
       setWorldSeed(e.data.seed);
       if (e.data.seed !== 0 && modelMs > 0) console.warn(`[terrain] a terrain worker worked the macro model out itself (${Math.round(modelMs)} ms): none was handed over`);

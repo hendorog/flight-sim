@@ -1491,8 +1491,14 @@ export interface SmallRibbonChunk {
  * the narrow streams' pieces (SMALL_RIBBON_HW) go there instead, chunk by chunk, to be built near the viewer.
  */
 export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.BufferGeometry[] {
+  return [...riverNetworkGeometrySteps(small)];
+}
+
+/** createRiverNetworkGeometries one chunk at a time: the caller may do other work between chunks (TerrainSystem.init
+ * keeps the tile workers fed while a seeded world's ribbons, seconds of work, are laid out). */
+export function* riverNetworkGeometrySteps(small?: SmallRibbonChunk[]): Generator<THREE.BufferGeometry, void, void> {
   const rivers = hydrology.rivers;
-  if (!rivers) return [];
+  if (!rivers) return;
   const flow = waterFlows();
   /** Each chunk's pieces, in order: built one chunk at a time below (only one chunk's JS arrays live at once). */
   const chunks = new Map<string, Array<[RibbonLine, number, number, number]>>();
@@ -1575,13 +1581,11 @@ export function createRiverNetworkGeometries(small?: SmallRibbonChunk[]): THREE.
       });
     }
   }
-  const out: THREE.BufferGeometry[] = [];
   for (const list of chunks.values()) {
     const b = riverBuffers();
     for (const [r, from, end, lineIdx] of list) ribbonRows(r, from, end, b, flow, lineIdx);
-    if (b.idx.length > 0) out.push(riverGeometryOf(b));
+    if (b.idx.length > 0) yield riverGeometryOf(b);
   }
-  return out;
 }
 
 /** Whether ribbonRows stops at the coast within samples [from, to) of a line (a row it would draw stands at the sea). */

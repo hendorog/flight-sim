@@ -8,6 +8,7 @@
 //   --dist    serve the production build (run `npm run build` first) instead of the dev server
 //   --profile CPU-profile the page's main thread over the last run's boot: functions by self and inclusive time,
 //             all of it and from the 'Terrain' phase on
+//   --shot    save a screenshot of each run as <path>-<run>.png (cold and warm loads of one view can be compared)
 //   --cold    a fresh browser profile each run (no IndexedDB terrain model, no HTTP cache); default: the first run
 //             is cold and the later ones reuse the profile (warm)
 // Prints one line per run and the phase table of the last run.
@@ -18,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
+import { execSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -74,13 +76,19 @@ try {
       report(r.boot.scriptAt, r.phases[0].at, 'the world build (script start to the first boot phase)');
       report(terrainAt, afterTerrain, 'the Terrain phase');
     }
+    if (flags.shot) { await new Promise((res) => setTimeout(res, 2500)); await p.screenshot({ path: `${flags.shot}-${run + 1}.png` }); }
+    // The browser's memory for this load: the resident sets of every process of this profile, summed, GB.
+    let rss = 0;
+    try {
+      for (const line of execSync('ps -eo rss=,args=', { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')) if (line.includes(profile)) rss += Number(line.trim().split(/\s+/)[0]) || 0;
+    } catch { /* no ps */ }
     const flyable = r.phases.at(-1).at;
-    console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
+    console.log(`run ${run + 1} (${run === 0 || flags.cold ? 'cold' : 'warm'}): script ${(r.boot.scriptAt / 1000).toFixed(2)} s  flyable ${(flyable / 1000).toFixed(2)} s  __ready ${(r.ready / 1000).toFixed(2)} s  memory ${(rss / 1048576).toFixed(1)} GB${errors.length ? `  ERRORS ${errors.join('; ')}` : ''}`);
     last = r;
     await ctx.close();
   }
   const rows = [['modules loaded, script starts', last.boot.scriptAt]];
-  if (last.model) rows.push([`terrain model (${last.model.source})`, last.model.totalMs]);
+  if (last.model) rows.push([`terrain model (${last.model.source}; stages ${(last.model.stages ?? []).join(", ") || "none"})`, last.model.totalMs]);
   rows.push(['world build in the constructor (main thread)', last.boot.worldBuildMs]);
   for (let i = 0; i + 1 < last.phases.length; i++) rows.push([last.phases[i].label, last.phases[i + 1].at - last.phases[i].at]);
   console.log('\nphase                                                        ms');

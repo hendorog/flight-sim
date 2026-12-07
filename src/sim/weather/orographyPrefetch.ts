@@ -39,6 +39,8 @@ const solKey = (ti: number, tj: number, key: string): string => `${ti},${tj}:${k
 
 const spawn = (): Worker => new Worker(new URL('./orographyWorker.ts', import.meta.url), { type: 'module', name: 'orography' });
 let early: Worker | null = null;
+/** The setup the prestarted worker was sent (the next OrographyPrefetch's setup() leaves the model out if it is the same world). */
+let earlySetup: WorkerSetup | null = null;
 
 /**
  * Start the worker before the Simulator exists (main.ts, a seeded world) and send it the world `setup`: it builds its
@@ -49,6 +51,7 @@ export function prestartOrography(setup: WorkerSetup): Promise<void> {
   early?.terminate();
   const w = (early = spawn());
   w.postMessage(setup);
+  earlySetup = setup;
   // Resolves once it has begun (or after 8 s): the main thread's own build would otherwise hold its first message back.
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, 8000);
@@ -87,7 +90,10 @@ export class OrographyPrefetch implements OrographySource {
 
   /** The world setup (era, seed, town site: the terrain workers' setup); jobs are sent only after it. */
   setup(setup: WorkerSetup): void {
-    this.worker.postMessage(setup);
+    // (A worker prestarted for this world has the model already: prestartOrography.)
+    const same = !!earlySetup && earlySetup.seed === setup.seed && earlySetup.era === setup.era && (earlySetup.snowShift ?? 0) === (setup.snowShift ?? 0);
+    earlySetup = null;
+    this.worker.postMessage(same ? { ...setup, model: null, sameWorld: true } : setup);
     this.setupDone = true;
     this.pump();
   }

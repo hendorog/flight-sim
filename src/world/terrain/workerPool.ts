@@ -18,7 +18,13 @@ export class WorkerPool {
   private disposed = false;
   private nextId = 1;
   /** Jobs each worker may hold at once (one running, one queued keeps them busy between messages). */
-  private readonly depth = 2;
+  private depth = 2;
+
+  /** How many jobs each worker may hold: 2 in flight (the nearest work first, frame by frame); more while the world
+   * loads and the main thread is busy for seconds at a time (TerrainSystem.init: everything wanted is built anyway). */
+  setDepth(depth: number): void {
+    this.depth = Math.max(1, Math.round(depth));
+  }
   /** Workers that have begun the last setup broadcast ('setupStart'), and who waits for all of them (whenStarted). */
   private started = 0;
   private startWaiters: (() => void)[] = [];
@@ -92,9 +98,15 @@ export class WorkerPool {
 
   /** Send shared settings to every worker; messages are ordered, so later jobs see them. */
   broadcast(setup: WorkerSetup): void {
+    // A setup for the world the workers were last set up for (the full one after main.ts's early one: the same seed,
+    // era and snow line) goes without the model: they have it, and copying it to each again is not free. The whole
+    // setup is kept for a worker respawned later.
+    const last = this.lastSetup;
+    const same = !!last && last.seed === setup.seed && last.era === setup.era && (last.snowShift ?? 0) === (setup.snowShift ?? 0);
     this.lastSetup = setup;
     this.started = 0;
-    for (const w of this.workers) w.postMessage(setup);
+    const message: WorkerSetup = same ? { ...setup, model: null, sameWorld: true } : setup;
+    for (const w of this.workers) w.postMessage(message);
   }
 
   /** Run a job on the least loaded worker, or on worker `prefer` (negative: from the last) while it has a free slot (a job that reuses what that

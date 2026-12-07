@@ -11,6 +11,7 @@
 //
 // Every function here is unbounded: any (north, east) gives a valid answer.
 
+import { beginStages, endStages, type StagePayloads } from './buildStages';
 import { onWorldSeed, seeded, setWorldSeed, worldSeed } from '../worldSeed';
 import { macroCacheBegin, macroCachedAt, macroCachedGradAt, macroCacheEnd, macroCacheRecord, seededOrogen, setLayoutGround, type Macro, type MacroGrad } from './seededLayout';
 import { clamp, type Vec3 } from '../../core/math';
@@ -885,6 +886,8 @@ export interface SeededModel {
   /** The ground the streams are routed over, without the rivers' valleys, on the streams' 250 m raster (streams.ts
    * smoothRaster), worked out once the slopes are. */
   route?: Float32Array | null;
+  /** The outputs of the river network's expensive stages (buildStages.ts), for a build from these very cells. */
+  stages?: StagePayloads | null;
 }
 /** How many raster points a handed-over streams' raster is checked at against the ground worked out afresh (a stale
  * cache entry - the ground's code changed under the same model key - is worked out again). */
@@ -957,7 +960,9 @@ function buildWater(): void {
     const sp = slopeParams();
     slopeGully = sp.gully;
     slopeFine = sp.fine;
-    const key = `${modelKey(inputs)}-${slopeKey(sp)}`;
+    // (With the era: the cells are worked out without its volcano, but the slopes and the streams' raster handed over
+    // with them are graded from its rivers' floors - another era's are another world's.)
+    const key = `${modelKey(inputs)}-${slopeKey(sp)}-${era().id}`;
     const handed = providedModel && providedModel.seed === worldSeed() && providedModel.key === key ? providedModel : null;
     const given = handed ? handed.lattice : null;
     const t0 = performance.now();
@@ -1001,6 +1006,8 @@ function buildWater(): void {
     // Then the mountains' threshold hillslopes (hillslopes.ts), graded up from the floors the model carved (handed over
     // with the cells, or worked out here: the model worker stops there): so the rivers' levels, read next, are those of
     // the model's floors, and the streams are traced down the slopes' valleys.
+    // (The network's stages already worked out for these cells, if they were handed over with them: buildStages.ts.)
+    beginStages(handed?.stages ?? null, `${worldSeed()}|${era().id}|${snowShiftM()}|${key}`);
     try {
       presentHydro = buildNetworkHydrology(naturalHeight, drainage, mask, eroded.valley, naturalHeightSmooth, (axes) => {
         markCourse(eroded, axes, byLake);
@@ -1091,9 +1098,13 @@ function buildWater(): void {
         if (modelOnly) throw MODEL_DONE;
       }, slopePinned, slopeWall, () => streamRaster);
     } catch (e) {
+      endStages();
       if (e === MODEL_DONE) return;
       throw e;
     }
+    // (Handed on with the cells: the next build from them, in a worker or after a reload, takes the stages.)
+    const stages = endStages();
+    if (lastModel) lastModel.stages = stages;
     legacyHydro = presentHydro;
     // The home field was sited on the noise ground and held during the model (erosion.ts HOME_KEEP): checked once more
     // on the finished ground (the model may have raised the approach or the circuit).

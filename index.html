@@ -6,7 +6,8 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Flight Simulator</title>
   </head>
-  <body style="margin: 0; overflow: hidden; background: #000">
+  <!-- The background is the loading screen's (src/ui/overlays.ts LOADING_CSS), so the page shows it from first paint. -->
+  <body style="margin: 0; overflow: hidden; height: 100vh; background: #070a0f radial-gradient(ellipse at 50% 120%, #33506e 0%, #111a26 55%, #070a0f 100%)">
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
