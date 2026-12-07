@@ -5,7 +5,8 @@ import { buildValley, findTownSite, TOWN_RADIUS } from '../../src/world/airport/
 import { SCENE_UNITS_PER_LUX } from '../../src/core/context';
 import { createSharedUniforms } from '../../src/world/airport/shared';
 import { LIGHT_COLORS } from '../../src/world/airport/lights';
-import { terrainHeight } from '../../src/world/terrain/heightfield';
+import { terrainHeight, sampleTerrain, makeSample } from '../../src/world/terrain/heightfield';
+import { setWorldSeed } from '../../src/world/worldSeed';
 
 describe('valley scenery on the real terrain', () => {
   const t0 = performance.now();
@@ -130,4 +131,31 @@ describe('valley scenery on the real terrain', () => {
     const outer = polar.filter((p) => p.r > 0.6 * R && p.r < R).length / (Math.PI * (R ** 2 - (0.6 * R) ** 2));
     expect(outer).toBeLessThan(0.6 * inner);
   });
+
+  it('never places buildings on rivers, lakes, or braided shingle riverbeds', () => {
+    const checkValley = (v: ReturnType<typeof buildValley>, minBedClear: number) => {
+      const walls = v.group.children.find((o) => o.name === 'valley-walls') as THREE.InstancedMesh;
+      const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+      const samp = makeSample();
+      let inWater = 0;
+      let inBed = 0;
+      for (let i = 0; i < walls.count; i++) {
+        walls.getMatrixAt(i, m);
+        m.decompose(p, q, s);
+        sampleTerrain(-p.z, p.x, samp);
+        if (samp.ground <= Math.max(samp.standing, samp.river) + 0.5) inWater++;
+        if (minBedClear > 0 && samp.riverHalfWidth > 0 && samp.riverDist < samp.riverHalfWidth + minBedClear) inBed++;
+      }
+      expect(inWater).toBe(0);
+      expect(inBed).toBe(0);
+    };
+    checkValley(valley, 0);
+    setWorldSeed(42);
+    try {
+      const seededValley = buildValley(terrainHeight, createSharedUniforms(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
+      checkValley(seededValley, 10);
+    } finally {
+      setWorldSeed(0);
+    }
+  }, 60_000);
 });

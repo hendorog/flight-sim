@@ -307,8 +307,8 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
     return false;
   };
 
-  /** Water surface or ground classification: catches sea, natural lakes, impounded hydro reservoirs, oxbows and rivers. */
-  const waterCheck = (n: number, e: number): { h: number; wet: boolean; standingLakeOrSea: boolean; riverChannel: boolean; surfaceH: number } => {
+  /** Water surface or ground classification: catches sea, natural lakes, impounded hydro reservoirs, oxbows, rivers and shingle riverbeds. */
+  const waterCheck = (n: number, e: number): { h: number; wet: boolean; shingleBed: boolean; standingLakeOrSea: boolean; riverChannel: boolean; surfaceH: number } => {
     const resLvl = impoundedLevelAt(n, e);
     const damBlocked = inDamStructure(n, e);
     if (!useRealTerrain) {
@@ -318,6 +318,7 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
       return {
         h,
         wet: sea || impounded || damBlocked,
+        shingleBed: false,
         standingLakeOrSea: sea || impounded || damBlocked,
         riverChannel: false,
         surfaceH: Math.max(h, WATER_LEVEL, impounded ? resLvl : -Infinity),
@@ -327,6 +328,7 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
     const sea = samp.ground <= WATER_LEVEL + 0.8;
     const lake = (samp.standing > -1e6 && samp.ground <= samp.standing + 0.9) || resLvl > samp.ground - 0.8;
     const river = samp.river > -1e6 && samp.ground <= samp.river + 0.9;
+    const shingleBed = samp.riverHalfWidth > 0 && samp.riverDist < samp.riverHalfWidth + 14;
     const surfaceH = Math.max(
       samp.ground,
       sea ? WATER_LEVEL : -Infinity,
@@ -337,8 +339,9 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
     return {
       h: samp.ground,
       wet: sea || lake || river || damBlocked,
+      shingleBed,
       standingLakeOrSea: sea || lake || damBlocked,
-      riverChannel: river && !sea && !lake && !damBlocked,
+      riverChannel: (river || shingleBed) && !sea && !lake && !damBlocked,
       surfaceH,
     };
   };
@@ -393,13 +396,14 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
   const subPadValid = (n: number, e: number): boolean => {
     if (gridFlags(n, e) !== 0) return false;
     const w = waterCheck(n, e);
-    if (w.wet || w.h > snowAt(n, e) - 220) return false;
+    if (w.wet || w.shingleBed || w.h > snowAt(n, e) - 220) return false;
     if (slopeAt(n, e, 28) > 0.1) return false;
     if (!obstacleClearOfAirfields(n, e, w.h, 48)) return false;
     if (!clearOfSettlements(n, e, 240, 180)) return false;
     if (useRealTerrain && onRoadVerge(n, e, 48)) return false;
     for (const [dn, de] of [[20, 20], [20, -20], [-20, 20], [-20, -20]]) {
-      if (waterCheck(n + dn, e + de).wet) return false;
+      const wc = waterCheck(n + dn, e + de);
+      if (wc.wet || wc.shingleBed) return false;
     }
     return true;
   };
@@ -705,18 +709,20 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
       segLen: number,
     ): { n: number; e: number; h: number } | null => {
       const maxShift = Math.min(0.42, 145 / Math.max(segLen, 1));
-      for (let step = 0; step <= 16; step++) {
-        for (const sign of step === 0 ? [1] : [-1, 1]) {
-          const t = tNom + sign * (step / 16) * maxShift;
-          if (t <= 0.07 || t >= 0.93) continue;
-          const n = p0.n + (p1.n - p0.n) * t;
-          const e = p0.e + (p1.e - p0.e) * t;
-          const w = waterCheck(n, e);
-          if (w.wet) continue;
-          if (useRealTerrain && onRoadVerge(n, e, 8)) continue;
-          if (slopeAt(n, e, 16) > 0.68) continue;
-          if (!obstacleClearOfAirfields(n, e, w.h, 54)) continue;
-          return { n, e, h: w.h };
+      for (const allowShingle of [false, true]) {
+        for (let step = 0; step <= 16; step++) {
+          for (const sign of step === 0 ? [1] : [-1, 1]) {
+            const t = tNom + sign * (step / 16) * maxShift;
+            if (t <= 0.07 || t >= 0.93) continue;
+            const n = p0.n + (p1.n - p0.n) * t;
+            const e = p0.e + (p1.e - p0.e) * t;
+            const w = waterCheck(n, e);
+            if (w.wet || (!allowShingle && w.shingleBed)) continue;
+            if (useRealTerrain && onRoadVerge(n, e, 8)) continue;
+            if (slopeAt(n, e, 16) > 0.68) continue;
+            if (!obstacleClearOfAirfields(n, e, w.h, 54)) continue;
+            return { n, e, h: w.h };
+          }
         }
       }
       return null;
@@ -778,14 +784,14 @@ export function planInfrastructure(heightAt: HeightFn = terrainHeight): Infrastr
       // Ensure every tangent-bend vertex sits on dry, road-clear ground before placing angle/strain pylons!
       const dryVertex = (pt: { n: number; e: number }): { n: number; e: number } => {
         const w0 = waterCheck(pt.n, pt.e);
-        if (!w0.wet && !(useRealTerrain && onRoadVerge(pt.n, pt.e, 8))) return pt;
-        for (const rad of [18, 36, 58, 84, 115]) {
+        if (!w0.wet && !w0.shingleBed && !(useRealTerrain && onRoadVerge(pt.n, pt.e, 8))) return pt;
+        for (const rad of [18, 36, 58, 84, 125, 175]) {
           for (let k = 0; k < 12; k++) {
             const a = (k / 12) * Math.PI * 2;
             const n = pt.n + Math.cos(a) * rad;
             const e = pt.e + Math.sin(a) * rad;
             const w = waterCheck(n, e);
-            if (!w.wet && !(useRealTerrain && onRoadVerge(n, e, 8)) && slopeAt(n, e, 16) <= 0.68 && obstacleClearOfAirfields(n, e, w.h, 54)) {
+            if (!w.wet && !w.shingleBed && !(useRealTerrain && onRoadVerge(n, e, 8)) && slopeAt(n, e, 16) <= 0.68 && obstacleClearOfAirfields(n, e, w.h, 54)) {
               return { n, e };
             }
           }

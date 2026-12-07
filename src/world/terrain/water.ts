@@ -825,7 +825,7 @@ const FLOW_LIFT = `{
   float chanScale = clamp(sqrt(max(aRiverInfo.z, 1.0) * 0.28), 0.60, 2.15);
   float stageRise = smoothstep(1.0, ${FLOW_RATIO_MAX.toFixed(1)}, mFlowV) * mix(1.05, 0.42, bBlendL) * chanScale * aDamShare.z;
   float lift = clamp((camD - 300.0) * 0.003, 0.0, 15.0);
-  float bClear = max(bBlendL * smoothstep(0.08, -0.10, aDepth), vBraidCross) * smoothstep(28.0, 75.0, camD) * 1.05;
+  float bClear = max(bBlendL, vBraidCross) * smoothstep(28.0, 75.0, camD) * 1.18;
   float bOver = step(0.01, vBraidCross) * clamp(vBraidCross, 0.0, 1.0) * smoothstep(45.0, 180.0, camD) * 0.24;
   transformed.y += stageRise + max(lift, bClear) + bOver;
 }
@@ -883,7 +883,7 @@ const FLOW_BARS = `{
     bPx = max(length(vec2(dFdx(vBraidU.x), dFdy(vBraidU.x))) * vBraid.w, 0.05);
     if (bHalf > 0.0 && vDepth < 0.0) {
       float dCenter = bHalf - bIn;
-      bW = clamp((min(dCenter + 0.5 * bPx, bHalf) - max(dCenter - 0.5 * bPx, -bHalf)) / bPx, 0.0, 1.0) * smoothstep(1.0, 1.18, vBraid.x);
+      bW = clamp((min(dCenter + 0.5 * bPx, bHalf) - max(dCenter - 0.5 * bPx, -bHalf)) / bPx, 0.0, 1.0) * smoothstep(1.0, 1.18, vBraid.x) * smoothstep(0.0, 0.58, vDamShare.z);
     }
     float bMain = abs(vBraidU.x - vBraidU.y) * vBraid.w - vRiverInfo.z * bMainScale;
     bMargin = (1.0 - smoothstep(0.0, ${BRAID_DAMP_M.toFixed(1)}, min(bHalf > 0.0 ? max(0.0, -bIn) : 1e9, max(0.0, bMain)))) * bBlend;
@@ -904,7 +904,7 @@ const FLOW_BARS = `{
     float bFeather = max(1.6 * bEw, mix(36.0, 2.5, bBraid));
     bBarBraid *= smoothstep(0.0, bFeather, bEdge);
   }
-  float bBar = mix(bBarSingle, bBarBraid, bBlend);
+  float bBar = mix(bBarSingle, bBarBraid, bBlend) * smoothstep(0.05, 0.85, vDamShare.z);
   vec3 bCol = vec3(0.0);
   if (bBar > 0.0) {
     // Multi-scale cool greywacke shingle texture: 43 m bar sorting, 11 m gravel patches, longitudinal bar-scroll sorting,
@@ -994,7 +994,7 @@ function withFlow(
         'diffuseColor.rgb = body;\n',
         `{\n  float bGlac = max(vGlacial, smoothstep(1.0, 2.0, vBraid.x));\n  body = mix(body, ${BRAID_WATER_BODY}, bGlac);\n  vec3 siltBody = mix(vec3(0.118, 0.090, 0.054), vec3(0.096, 0.108, 0.104), bGlac);\n  body = mix(body, siltBody, fSiltDyn * 0.84);\n  // High-discharge dam spillway tailwater is aerated cool pale slate-foam even without hillslope mud:\n  float damSpillAer = clamp(vDamShare.x * smoothstep(1.4, 3.6, uDamFlow.x) + vDamShare.y * smoothstep(1.4, 3.6, uDamFlow.y), 0.0, 1.0);\n  body = mix(body, vec3(0.088, 0.118, 0.122), damSpillAer * 0.58);\n}\ndiffuseColor.rgb = body;\n`,
       )
-      .replace('float wEdge = smoothstep(-0.05, 0.25, vDepth);\n', 'float wEdge = smoothstep(-0.05, 0.25, vDepthDyn);\n')
+      .replace('float wEdge = smoothstep(-0.05, 0.25, vDepth);\n', 'float wEdge = smoothstep(-0.05, 0.25, vDepthDyn) * smoothstep(0.0, 0.58, vDamShare.z);\n')
       .replace('gl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n', `gl_FragColor = vec4(wColor * wEdge, (1.0 - wSeen) * wEdge);\n${FLOW_BARS}`);
   }
   shader.fragmentShader = shader.fragmentShader
@@ -1177,7 +1177,16 @@ function ribbonKeep(r: RibbonLine, from: number, to: number, flowing: boolean): 
   // (A braided bed's rows are the network's (RiverLine.braidRow), no more and no fewer: its threads are read in them, as
   // the ground under them is cut - channelForm.ts rowFrame - and a row more or less moves them by metres.)
   const braided = (k: number): boolean => !!r.braidRow && (r.braidK![k] > 1 || (k + 1 < r.braidK!.length && r.braidK![k + 1] > 1));
-  const must = (k: number): boolean => r.regime![k] === REGIME.fall || (k > 0 && r.regime![k - 1] === REGIME.fall) || (!!r.pitchOn && k > 0 && (r.pitchOn[k] > 0) !== (r.pitchOn[k - 1] > 0)) || (!!r.inBraid && k > 0 && r.inBraid[k] !== r.inBraid[k - 1]) || (!!r.mouthIn && (r.mouthIn[k] > 0 || (k > 0 && r.mouthIn[k - 1] > 0))) || (!!r.braidCross && (r.braidCross[k] > 0 || (k > 0 && r.braidCross[k - 1] > 0))) || !!r.joinKeep?.[k] || (braided(k) && r.braidRow![k] > 0);
+  const must = (k: number): boolean =>
+    r.regime![k] === REGIME.fall ||
+    (k > 0 && r.regime![k - 1] === REGIME.fall) ||
+    (!braided(k) &&
+      ((!!r.pitchOn && k > 0 && (r.pitchOn[k] > 0) !== (r.pitchOn[k - 1] > 0)) ||
+        (!!r.inBraid && k > 0 && r.inBraid[k] !== r.inBraid[k - 1]) ||
+        (!!r.mouthIn && (r.mouthIn[k] > 0 || (k > 0 && r.mouthIn[k - 1] > 0))) ||
+        (!!r.braidCross && (r.braidCross[k] > 0 || (k > 0 && r.braidCross[k - 1] > 0))) ||
+        !!r.joinKeep?.[k])) ||
+    (braided(k) && (r.braidRow![k] > 0 || (!!r.mouthIn && r.mouthIn[k] > 0)));
   let i = from;
   out.push(i);
   while (i < to - 1) {
@@ -1249,7 +1258,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
     const bK = hasBraid ? r.braidK![i] : 0;
     // (A braided bed's rows lie on its own smooth frame, channelForm.ts braidRows: they never cross within the bed;
     // pure single-thread bends use the local channel tangent so tight bends stay perpendicular.)
-    const useBraidFrame = !!(r.braidTn && r.braidTe && (bK > 1 || (i > 0 && r.braidK![i - 1] > 1) || (i + 1 < count && r.braidK![i + 1] > 1)));
+    const useBraidFrame = !!(r.braidTn && r.braidTe);
     const tn = useBraidFrame ? r.braidTn![i] : r.north[i1] - r.north[i0];
     const te = useBraidFrame ? r.braidTe![i] : r.east[i1] - r.east[i0];
     const tl = Math.hypot(tn, te) || 1;
@@ -1299,7 +1308,7 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
         const right = a < 0;
         const wet = right ? r.wetR![i] : r.wetL![i];
         const rawEdge = Math.max(wet + 0.3, right ? r.bedR![i] : r.bedL![i]);
-        const trimBar = Math.max(mIn * 1.6, bCross > 0 ? 1 : 0);
+        const trimBar = Math.min(1, Math.max(mIn * 1.6, hasBraid ? 0 : bCross * 0.95));
         const edge = trimBar > 0 ? wet + (rawEdge - wet) * Math.max(0, 1 - trimBar) : rawEdge;
         const barSpan = Math.max(0.3, edge - wet);
         const floodExtra =
@@ -1353,7 +1362,12 @@ function ribbonRows(r: RibbonLine, from: number, to: number, b: RiverBuffers, fl
       const bHb = hasBraid ? Math.max(1, w) : 1;
       const mIn = tr.mouthIn;
       const fIn = 1 - mIn;
-      const pPacked = Math.min(0.98, Math.max(0, tr.glacial)) * 0.98;
+      const bCrossTail = (r.braidCross?.[last] ?? 0) * fIn;
+      const pitchTail = (r.pitchOn?.[last] ?? 0) * fIn;
+      const pPacked =
+        Math.round(Math.min(1.125, Math.max(0, bCrossTail)) * 16) * 128 +
+        Math.round(Math.min(1, Math.max(0, pitchTail)) * 64) +
+        Math.min(0.98, Math.max(0, tr.glacial)) * 0.98;
       curtain.push(false);
       inLake.push(false);
       mInRow.push(mIn);

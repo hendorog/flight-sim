@@ -1,7 +1,7 @@
 // The channel-form law (channelForm.ts, organic-map DESIGN.md sections 2-3): its numbers on the NZ reaches it was
 // fitted to, the heterogeneity field's spread, and the laid thread's planform on a straight synthetic floor.
 import { describe, expect, it } from 'vitest';
-import { beltOffsets, besselJ0, fitSwing, formOf, hField, layThread, sineAmplitude, struveH0 } from '../../src/world/terrain/channelForm';
+import { beltOffsets, besselJ0, braidAt, fitSwing, formOf, hField, layThread, sineAmplitude, struveH0 } from '../../src/world/terrain/channelForm';
 import { setWorldSeed } from '../../src/world/worldSeed';
 
 describe('channel-form law', () => {
@@ -118,5 +118,20 @@ describe('channel-form law', () => {
       expect((kinks * 10000) / s[s.length - 1], name).toBeLessThanOrEqual(0.5);
     }
     setWorldSeed(0);
+  });
+
+  it('keeps braided threads and cross-bar chutes continuous across integer K transitions', () => {
+    for (const kInt of [3, 4, 5, 6, 7, 8]) {
+      for (const ph of [12.37, 41.82, 78.19]) {
+        let worstJump = 0;
+        for (let ui = -95; ui <= 95; ui++) {
+          const u = ui / 100;
+          const a = Math.max(0, braidAt(u, 0.12, 180, kInt - 1e-4, ph, ph * 3.1, 28));
+          const b = Math.max(0, braidAt(u, 0.12, 180, kInt + 1e-4, ph, ph * 3.1, 28));
+          worstJump = Math.max(worstJump, Math.abs(b - a));
+        }
+        expect(worstJump, `K=${kInt}, ph=${ph}`).toBeLessThan(0.05);
+      }
+    }
   });
 });

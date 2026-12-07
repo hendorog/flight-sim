@@ -647,9 +647,9 @@ export const BRAID_WIG = 24;
 export const BRAID_WIG_MIN = 150;
 const BRAID_WIG_AMP = 0.55;
 /** A thread nearer another before it (the main thread first, then each in turn) than BRAID_JOIN[1] of their mean width
- * (between their middles) curves tangentially into it: the two merge cleanly into one channel and peel apart at an
- * acute V-angle without kinks or parallel double-tracking. */
-const BRAID_JOIN = [0.0, 1.95];
+ * (between their middles) curves tangentially into it and merges cleanly across BRAID_JOIN[0] into one channel before
+ * bifurcating at an acute V-angle without X-crossings or parallel double-tracking. */
+const BRAID_JOIN = [0.75, 2.65];
 /** Secondary & minor longitudinal thread k's width steps down steeply from the main trunk: BRAID_W (k + 1)^-0.62,
  * giving 2-3 medium secondary branches and up to ~10 narrow minor streams (2-5 m wide) across wide Rakaia-scale beds. */
 const BRAID_W = 0.56;
@@ -693,6 +693,8 @@ const braidXs = new Float64Array(BRAID_MAX + 1);
 const braidWs = new Float64Array(BRAID_MAX + 1);
 const braidSortX = new Float64Array(BRAID_MAX + 1);
 const braidSortW = new Float64Array(BRAID_MAX + 1);
+const braidRightE = new Float64Array(BRAID_MAX + 1);
+const braidLeftE = new Float64Array(BRAID_MAX + 1);
 export function braidAt(u: number, um: number, hb: number, K: number, ph: number, ps: number, w: number): number {
   let best = -Infinity;
   braidHit.half = 0;
@@ -702,16 +704,27 @@ export function braidAt(u: number, um: number, hb: number, K: number, ph: number
   let nMaj = 0;
   for (let k = 1; k <= BRAID_MAX; k++) {
     const p = Math.min(1, K - k);
-    if (p <= 0) break;
-    nMaj = k;
     const rate = 0.86 + 0.08 * (k % 5);
     const uk = BRAID_SPAN * bSpread(bNoise(ph * rate + 31.1 * k, 100 + k));
+    if (p <= 0) {
+      if (K <= 1.25) break;
+      const lens0 = BRAID_LENS_AMP * 2 * hb * bNoise(ph * (BRAID_WAVE / BRAID_LENS) * rate + 7.7 * k, 150 + k);
+      braidXs[k] = braidXs[0] + (uk * hb + lens0 >= braidXs[0] ? 1e-3 : -1e-3) * k;
+      braidWs[k] = 0;
+      continue;
+    }
+    nMaj = k;
     const lens = BRAID_LENS_AMP * 2 * hb * bNoise(ph * (BRAID_WAVE / BRAID_LENS) * rate + 7.7 * k, 150 + k);
     const bankCusp = 0.18 * w * bNoise(ps * 4.1 + 5.9 * k, 350 + k);
-    const wk = Math.max(1.6, w * BRAID_W * Math.pow(k + 1, BRAID_W_EXP)) * Math.exp(BRAID_W_SPREAD * bNoise(ph * 4.2 + 3.3 * k, 300 + k) + 0.18 * bNoise(ps * 3.7 + 2.1 * k, 320 + k)) * (0.35 + 0.65 * p);
+    const wk = Math.max(1.6, w * BRAID_W * Math.pow(k + 1, BRAID_W_EXP)) * Math.exp(BRAID_W_SPREAD * bNoise(ph * 4.2 + 3.3 * k, 300 + k) + 0.18 * bNoise(ps * 3.7 + 2.1 * k, 320 + k)) * (0.35 + 0.65 * p) * smooth(0, 0.18, p);
     const wig = BRAID_WIG_AMP * wk * bNoise(ps * (1.5 + 0.4 * bHash(k, 401)) + 11.3 * k, 400 + k) + bankCusp;
-    let xk = braidXs[0] + p * (uk * hb + lens + wig - braidXs[0]);
-    for (let j = 0; j < k; j++) xk = braidXs[j] + (xk - braidXs[j]) * smooth(BRAID_JOIN[0], BRAID_JOIN[1], Math.abs(xk - braidXs[j]) / (0.5 * (wk + braidWs[j])));
+    const target = uk * hb + lens + wig;
+    const offset0 = (uk * hb + lens >= braidXs[0] ? 1e-3 : -1e-3) * k;
+    let xk = braidXs[0] + offset0 + p * (target - braidXs[0] - offset0);
+    for (let j = 0; j < k; j++) {
+      if (braidWs[j] <= 0) continue;
+      xk = braidXs[j] + (xk - braidXs[j]) * smooth(BRAID_JOIN[0], BRAID_JOIN[1], Math.abs(xk - braidXs[j]) / Math.max(0.5, 0.5 * (wk + braidWs[j])));
+    }
     const lim = Math.max(0, hb - 0.5 * wk - 1.5);
     xk = Math.max(-lim, Math.min(lim, xk));
     braidXs[k] = xk;
@@ -724,7 +737,7 @@ export function braidAt(u: number, um: number, hb: number, K: number, ph: number
   }
   if (K > 1.25 && nMaj >= 1) {
     const bOn = smooth(1.25, 2.2, K);
-    for (let i = 0; i <= nMaj; i++) {
+    for (let i = 0; i <= BRAID_MAX; i++) {
       const xi = braidXs[i];
       const wi = braidWs[i];
       let j = i - 1;
@@ -736,14 +749,19 @@ export function braidAt(u: number, um: number, hb: number, K: number, ph: number
       braidSortX[j + 1] = xi;
       braidSortW[j + 1] = wi;
     }
+    braidRightE[0] = braidSortX[0] + 0.5 * braidSortW[0];
+    for (let g = 1; g <= BRAID_MAX; g++) braidRightE[g] = Math.max(braidRightE[g - 1], braidSortX[g] + 0.5 * braidSortW[g]);
+    braidLeftE[BRAID_MAX] = braidSortX[BRAID_MAX] - 0.5 * braidSortW[BRAID_MAX];
+    for (let g = BRAID_MAX - 1; g >= 0; g--) braidLeftE[g] = Math.min(braidLeftE[g + 1], braidSortX[g] - 0.5 * braidSortW[g]);
     const limC = Math.max(0, hb - 2);
     // Gentle low-angle C1-alternating cross-bar distributary chutes (ph * 0.92: ~650 m run across 25-60 m bar corridors,
-    // keeping divergence angles to natural 4-10 deg braided-river splits with zero steep S-curves).
-    for (let g = 0; g < nMaj; g++) {
+    // keeping divergence angles to natural 4-10 deg braided-river splits with zero steep S-curves). Sorting all
+    // BRAID_MAX + 1 slots on consistent sides of xs[0] with merged bank envelopes keeps gap indices C0-continuous across K.
+    for (let g = 0; g < BRAID_MAX; g++) {
       const xA0 = braidSortX[g];
       const xB0 = braidSortX[g + 1];
       const gap = xB0 - xA0;
-      const clearGap = gap - 0.5 * (braidSortW[g] + braidSortW[g + 1]);
+      const clearGap = braidLeftE[g + 1] - braidRightE[g];
       if (!(clearGap > 3.5)) continue;
       const gapKeep = smooth(3.5, 14, clearGap) * bOn;
       const tc = ph * 0.92 + g * 3.71;
@@ -798,6 +816,7 @@ export function braidRows(north: ArrayLike<number>, east: ArrayLike<number>, s: 
   const m = s.length;
   const tn = new Float32Array(m);
   const te = new Float32Array(m);
+  if (m === 0) return { tn, te };
   let a = 0;
   let b = 0;
   const at = (k: number, sv: number, out: number[]): number => {
@@ -808,22 +827,77 @@ export function braidRows(north: ArrayLike<number>, east: ArrayLike<number>, s: 
     out[1] = east[k] + (east[k + 1] - east[k]) * t;
     return k;
   };
+  // Running max-smoothed half-width so rapid bed narrowing never shrinks the lookahead window faster than s advances.
+  const hbEff = new Float64Array(m);
+  let hCarry = 0;
+  for (let i = 0; i < m; i++) {
+    const ds = i > 0 ? Math.max(0, s[i] - s[i - 1]) : 0;
+    hCarry = Math.max(hb[i], hCarry - 0.35 * ds);
+    hbEff[i] = hCarry;
+  }
+  hCarry = 0;
+  for (let i = m - 1; i >= 0; i--) {
+    const ds = i + 1 < m ? Math.max(0, s[i + 1] - s[i]) : 0;
+    hCarry = Math.max(hbEff[i], hCarry - 0.35 * ds);
+    hbEff[i] = hCarry;
+  }
   const p0 = [0, 0];
   const p1 = [0, 0];
+  const thRaw = new Float64Array(m);
   for (let i = 0; i < m; i++) {
-    const d = Math.max(0.5 * ((s[Math.min(m - 1, i + 1)] - s[Math.max(0, i - 1)]) || 1), ROW_TURN * hb[i]);
+    const d = Math.max(0.5 * ((s[Math.min(m - 1, i + 1)] - s[Math.max(0, i - 1)]) || 1), ROW_TURN * hbEff[i]);
     a = at(a, Math.max(0, s[i] - d), p0);
     b = at(b, Math.min(s[m - 1], s[i] + d), p1);
     const dn = p1[0] - p0[0];
     const de = p1[1] - p0[1];
-    const l = Math.hypot(dn, de) || 1;
-    tn[i] = dn / l;
-    te[i] = de / l;
+    let ang = Math.atan2(de, dn);
+    if (i > 0) {
+      while (ang - thRaw[i - 1] > Math.PI) ang -= 2 * Math.PI;
+      while (ang - thRaw[i - 1] < -Math.PI) ang += 2 * Math.PI;
+    }
+    thRaw[i] = ang;
+  }
+  // Symmetric forward + backward curvature-rate cap |dtheta| <= 0.76 * dsAlong / W so adjacent rows never cross inside
+  // [-hb, +hb] even on 90-degree valley bends or rapid confluence bed tapers (zero folded bowtie shards).
+  const thFwd = new Float64Array(thRaw);
+  for (let i = 1; i < m; i++) {
+    const dmn = north[i] - north[i - 1];
+    const dme = east[i] - east[i - 1];
+    const dsAlong = Math.max(0, dmn * Math.cos(thFwd[i - 1]) + dme * Math.sin(thFwd[i - 1]));
+    const maxTurn = (0.72 * dsAlong) / Math.max(2, hbEff[i - 1], hbEff[i]);
+    const diff = thFwd[i] - thFwd[i - 1];
+    if (diff > maxTurn) thFwd[i] = thFwd[i - 1] + maxTurn;
+    else if (diff < -maxTurn) thFwd[i] = thFwd[i - 1] - maxTurn;
+  }
+  const thBwd = new Float64Array(thRaw);
+  for (let i = m - 2; i >= 0; i--) {
+    const dmn = north[i + 1] - north[i];
+    const dme = east[i + 1] - east[i];
+    const dsAlong = Math.max(0, dmn * Math.cos(thBwd[i + 1]) + dme * Math.sin(thBwd[i + 1]));
+    const maxTurn = (0.72 * dsAlong) / Math.max(2, hbEff[i], hbEff[i + 1]);
+    const diff = thBwd[i] - thBwd[i + 1];
+    if (diff > maxTurn) thBwd[i] = thBwd[i + 1] + maxTurn;
+    else if (diff < -maxTurn) thBwd[i] = thBwd[i + 1] - maxTurn;
+  }
+  const th = new Float64Array(m);
+  for (let i = 0; i < m; i++) th[i] = 0.5 * (thFwd[i] + thBwd[i]);
+  for (let i = 1; i < m; i++) {
+    const dmn = north[i] - north[i - 1];
+    const dme = east[i] - east[i - 1];
+    const dsAlong = Math.max(0, dmn * Math.cos(th[i - 1]) + dme * Math.sin(th[i - 1]));
+    const maxTurn = (0.80 * dsAlong) / Math.max(2, hbEff[i - 1], hbEff[i]);
+    const diff = th[i] - th[i - 1];
+    if (diff > maxTurn) th[i] = th[i - 1] + maxTurn;
+    else if (diff < -maxTurn) th[i] = th[i - 1] - maxTurn;
+  }
+  for (let i = 0; i < m; i++) {
+    tn[i] = Math.cos(th[i]);
+    te[i] = Math.sin(th[i]);
   }
   return { tn, te };
 }
 /** braidRows: a row's direction is read ROW_TURN bed half-widths either side (smooth around bends, no chevrons). */
-const ROW_TURN = 1.8;
+const ROW_TURN = 2.2;
 /** rowFrame's output: the row j the point lies after, how far on to row j + 1 (t) and its offset right of the line, m. */
 export const rowHit = { j: 0, t: 0, x: 0 };
 /**
@@ -1004,16 +1078,27 @@ float braidAt(float u, float um, float hb, float K, float ph, float ps, float w,
   for (int k = 1; k <= ${BRAID_MAX}; k++) {
     float fk = float(k);
     float p = min(1.0, K - fk);
-    if (p <= 0.0) break;
-    nMaj = k;
     float rate = 0.86 + 0.08 * float(k - 5 * (k / 5));
     float uk = ${f(BRAID_SPAN)} * bSpread(bNoise(ph * rate + 31.1 * fk, 100 + k));
+    if (p <= 0.0) {
+      if (K <= 1.25) break;
+      float lens0 = ${f(BRAID_LENS_AMP * 2)} * hb * bNoise(ph * ${f(BRAID_WAVE / BRAID_LENS)} * rate + 7.7 * fk, 150 + k);
+      xs[k] = xs[0] + (uk * hb + lens0 >= xs[0] ? 1e-3 : -1e-3) * fk;
+      ws[k] = 0.0;
+      continue;
+    }
+    nMaj = k;
     float lens = ${f(BRAID_LENS_AMP * 2)} * hb * bNoise(ph * ${f(BRAID_WAVE / BRAID_LENS)} * rate + 7.7 * fk, 150 + k);
     float bankCusp = 0.18 * w * bNoise(ps * 4.1 + 5.9 * fk, 350 + k);
-    float wk = max(1.6, w * ${f(BRAID_W)} * pow(fk + 1.0, ${f(BRAID_W_EXP)})) * exp(${f(BRAID_W_SPREAD)} * bNoise(ph * 4.2 + 3.3 * fk, 300 + k) + 0.18 * bNoise(ps * 3.7 + 2.1 * fk, 320 + k)) * (0.35 + 0.65 * p);
+    float wk = max(1.6, w * ${f(BRAID_W)} * pow(fk + 1.0, ${f(BRAID_W_EXP)})) * exp(${f(BRAID_W_SPREAD)} * bNoise(ph * 4.2 + 3.3 * fk, 300 + k) + 0.18 * bNoise(ps * 3.7 + 2.1 * fk, 320 + k)) * (0.35 + 0.65 * p) * smoothstep(0.0, 0.18, p);
     float wig = ${f(BRAID_WIG_AMP)} * wk * bNoise(ps * (1.5 + 0.4 * bHash(k, 401)) + 11.3 * fk, 400 + k) + bankCusp;
-    float xk = xs[0] + p * (uk * hb + lens + wig - xs[0]);
-    for (int j = 0; j < k; j++) xk = xs[j] + (xk - xs[j]) * smoothstep(${f(BRAID_JOIN[0])}, ${f(BRAID_JOIN[1])}, abs(xk - xs[j]) / (0.5 * (wk + ws[j])));
+    float target = uk * hb + lens + wig;
+    float offset0 = (uk * hb + lens >= xs[0] ? 1e-3 : -1e-3) * fk;
+    float xk = xs[0] + offset0 + p * (target - xs[0] - offset0);
+    for (int j = 0; j < k; j++) {
+      if (ws[j] <= 0.0) continue;
+      xk = xs[j] + (xk - xs[j]) * smoothstep(${f(BRAID_JOIN[0])}, ${f(BRAID_JOIN[1])}, abs(xk - xs[j]) / max(0.5, 0.5 * (wk + ws[j])));
+    }
     float lim = max(0.0, hb - 0.5 * wk - 1.5);
     xk = clamp(xk, -lim, lim);
     xs[k] = xk;
@@ -1025,8 +1110,9 @@ float braidAt(float u, float um, float hb, float K, float ph, float ps, float w,
     float bOn = smoothstep(1.25, 2.2, K);
     float xS[${BRAID_MAX + 1}];
     float wS[${BRAID_MAX + 1}];
+    float rE[${BRAID_MAX + 1}];
+    float lE[${BRAID_MAX + 1}];
     for (int i = 0; i <= ${BRAID_MAX}; i++) {
-      if (i > nMaj) break;
       float xi = xs[i];
       float wi = ws[i];
       int j = i - 1;
@@ -1039,14 +1125,17 @@ float braidAt(float u, float um, float hb, float K, float ph, float ps, float w,
       xS[j + 1] = xi;
       wS[j + 1] = wi;
     }
+    rE[0] = xS[0] + 0.5 * wS[0];
+    for (int g = 1; g <= ${BRAID_MAX}; g++) rE[g] = max(rE[g - 1], xS[g] + 0.5 * wS[g]);
+    lE[${BRAID_MAX}] = xS[${BRAID_MAX}] - 0.5 * wS[${BRAID_MAX}];
+    for (int g = ${BRAID_MAX - 1}; g >= 0; g--) lE[g] = min(lE[g + 1], xS[g] - 0.5 * wS[g]);
     float limC = max(0.0, hb - 2.0);
     for (int g = 0; g < ${BRAID_MAX}; g++) {
-      if (g >= nMaj) break;
       float fg = float(g);
       float xA0 = xS[g];
       float xB0 = xS[g + 1];
       float gap = xB0 - xA0;
-      float clearGap = gap - 0.5 * (wS[g] + wS[g + 1]);
+      float clearGap = lE[g + 1] - rE[g];
       if (clearGap <= 3.5) continue;
       float gapKeep = smoothstep(3.5, 14.0, clearGap) * bOn;
       float tc = ph * 0.92 + fg * 3.71;
