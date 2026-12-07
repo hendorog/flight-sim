@@ -2309,19 +2309,22 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       const re = tn / tl;
       const kap = L.kap[i];
       const k = Math.abs(kap);
-      // The thread's own line smoothed over its wavelength (where a wide bed's middle lies).
-      const half = 0.5 * Math.max(LAMBDA_MIN, lw.lam2[i]);
-      const s0 = Math.max(0, c.s[i] - half);
-      const s1 = Math.min(c.s[m - 1], c.s[i] + half);
+      const spare = Math.max(0, Wa - w);
       let dAx = 0;
-      if (s1 - s0 > 1) {
-        const k0 = wa0.seg(s0);
-        const t0 = wa0.t;
-        const k1 = wa1.seg(s1);
-        const t1 = wa1.t;
-        const mn = (cumN[k1] + (cumN[k1 + 1] - cumN[k1]) * t1 - cumN[k0] - (cumN[k0 + 1] - cumN[k0]) * t0) / (s1 - s0);
-        const me = (cumE[k1] + (cumE[k1 + 1] - cumE[k1]) * t1 - cumE[k0] - (cumE[k0 + 1] - cumE[k0]) * t0) / (s1 - s0);
-        dAx = (mn - pn) * rn + (me - pe) * re;
+      if (spare > 0 && !L.belt) {
+        // The thread's own line smoothed over its wavelength (where a wide bed's middle lies).
+        const half = 0.5 * Math.max(LAMBDA_MIN, lw.lam2[i]);
+        const s0 = Math.max(0, c.s[i] - half);
+        const s1 = Math.min(c.s[m - 1], c.s[i] + half);
+        if (s1 - s0 > 1) {
+          const k0 = wa0.seg(s0);
+          const t0 = wa0.t;
+          const k1 = wa1.seg(s1);
+          const t1 = wa1.t;
+          const mn = (cumN[k1] + (cumN[k1 + 1] - cumN[k1]) * t1 - cumN[k0] - (cumN[k0 + 1] - cumN[k0]) * t0) / (s1 - s0);
+          const me = (cumE[k1] + (cumE[k1 + 1] - cumE[k1]) * t1 - cumE[k0] - (cumE[k0 + 1] - cumE[k0]) * t0) / (s1 - s0);
+          dAx = (mn - pn) * rn + (me - pe) * re;
+        }
       }
       // The gravel beyond the water (W_a - w), the bed always W_a wide (its catchment's). A gravel bed several times as
       // wide as its water (the law's pattern share, BED_WIDE) lies about its belt's line (lineRoom's B; the thread's own
@@ -2331,17 +2334,19 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       // sides every ALT_BARS bed widths or so: no strip of even width either side, a lined canal's. (Set from the
       // thread's curvature as a wedge from crossing to apex, the bars made a saw-tooth outline, and even strips either
       // side lined the big rivers to the coast.)
-      const spare = Math.max(0, Wa - w);
-      const wide = smooth(BED_WIDE[0], BED_WIDE[1], Wa / Math.max(0.5, w));
-      const rawBelt = L.belt ? L.belt[i] : dAx;
-      const stayTanh = 0.5 * spare * Math.tanh(rawBelt / Math.max(0.5, 0.5 * spare));
-      const stayLin = Math.max(-0.5 * spare, Math.min(0.5 * spare, rawBelt));
-      const bStay = L.K ? smooth(1.02, 1.5, L.K[i]) : 0;
-      const stay = stayTanh + (stayLin - stayTanh) * bStay;
-      const bent = smooth(0.15, 0.6, k);
-      const alt = Math.tanh(2.5 * hAt(c.s[i], 1000 * li, ALT_BARS * Math.max(1, Wa), 5));
-      const side1 = bent * Math.max(-1, Math.min(1, kap / 0.3)) + (1 - bent) * alt;
-      const mid = wide * stay + (1 - wide) * 0.5 * spare * side1;
+      let mid = 0;
+      if (spare > 0) {
+        const wide = smooth(BED_WIDE[0], BED_WIDE[1], Wa / Math.max(0.5, w));
+        const rawBelt = L.belt ? L.belt[i] : dAx;
+        const stayTanh = 0.5 * spare * Math.tanh(rawBelt / Math.max(0.5, 0.5 * spare));
+        const stayLin = Math.max(-0.5 * spare, Math.min(0.5 * spare, rawBelt));
+        const bStay = L.K ? smooth(1.02, 1.5, L.K[i]) : 0;
+        const stay = stayTanh + (stayLin - stayTanh) * bStay;
+        const bent = smooth(0.15, 0.6, k);
+        const alt = bent < 1 ? Math.tanh(2.5 * hAt(c.s[i], 1000 * li, ALT_BARS * Math.max(1, Wa), 5)) : 0;
+        const side1 = bent * Math.max(-1, Math.min(1, kap / 0.3)) + (1 - bent) * alt;
+        mid = wide * stay + (1 - wide) * 0.5 * spare * side1;
+      }
       const bar = spare;
       const wetSpread = WET_SPREAD[0] + (WET_SPREAD[1] - WET_SPREAD[0]) * smooth(WET_BIG[0], WET_BIG[1], L.A[i]);
       for (const side of [1, -1]) {
@@ -2350,7 +2355,8 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
         const ee = pe + side * re * base;
         const wetE = 0.5 * w * (1 + wetSpread * Math.max(-1.25, Math.min(1.25, hAt(en, ee, Wh, 3))));
         const room = side > 0 ? roomR : roomL;
-        const bed = Math.max(wetE + 0.3, Math.min(Math.max(room, wetE + 0.3), base + 0.2 * bar * hAt(en, ee, 2 * Wh, 2)));
+        const barVar = bar > 0 ? 0.2 * bar * hAt(en, ee, 2 * Wh, 2) : 0;
+        const bed = Math.max(wetE + 0.3, Math.min(Math.max(room, wetE + 0.3), base + barVar));
         if (side > 0) {
           out.bedR[i] = bed;
           out.wetR[i] = wetE;
@@ -2429,22 +2435,91 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     const fp = formOfLine[j];
     const m = c.s.length;
     if (m < 2 || P.s.length < 2) continue;
-    const pk = Math.min(P.s.length - 1, Math.max(0, segmentAt(P.s, joinSOf(li))));
+    const jS0 = joinSOf(li);
+    const pk = Math.min(P.s.length - 1, Math.max(0, segmentAt(P.s, jS0)));
     const recWet = 0.5 * (fp.wetR[pk] + fp.wetL[pk]);
     const recBed = fp.bedR[pk] + fp.bedL[pk];
-    const lead = Math.min(0.45 * c.s[m - 1], recWet + 0.5 * (f.wetR[m - 1] + f.wetL[m - 1]));
-    const run = JOIN_BLEND * Math.max(recBed, f.bedR[m - 1] + f.bedL[m - 1]) + lead;
+    const recK = lawLine[j].K ? lawLine[j].K[pk] : 1;
+    const ownBedEnd = f.bedR[m - 1] + f.bedL[m - 1];
     const end = c.s[m - 1];
+    const lead = Math.min(0.30 * end, recWet + 0.5 * (f.wetR[m - 1] + f.wetL[m - 1]));
+    const bedSpan = Math.min(0.35 * end, Math.min(180, Math.max(45, 0.85 * Math.min(Math.max(recBed, 48), Math.max(20, ownBedEnd)))));
+    const run = lead + bedSpan;
+    const kRun = Math.min(0.92 * end, run + Math.min(360, Math.max(90, 1.15 * ownBedEnd)));
     const fullAt = Math.max(0, end - lead);
     const KS = lawLine[li].K;
     const sh = lawLine[li].share;
-    for (let i = m - 1; i >= 0 && c.s[i] > end - run; i--) {
-      const t = smooth(end - run, fullAt, c.s[i]);
-      f.bedR[i] += (f.wetR[i] + 0.2 - f.bedR[i]) * t;
-      f.bedL[i] += (f.wetL[i] + 0.2 - f.bedL[i]) * t;
-      const tk = smooth(end - run, end, c.s[i]);
-      if (KS) KS[i] += (1 - KS[i]) * tk;
-      if (sh) sh[i] *= 1 - tk;
+    const recKArr = lawLine[j].K;
+    const wideJoin = !!KS || ownBedEnd > 16;
+    const qLo = wideJoin ? Math.max(0, segmentAt(P.s, jS0 - 950)) : 1;
+    const qHi = wideJoin ? Math.min(P.s.length - 2, segmentAt(P.s, jS0 + 350)) : 0;
+    let nearK = wideJoin ? Math.min(qHi, Math.max(qLo, pk)) : 0;
+    const scanSpan = wideJoin ? Math.max(run, kRun, Math.min(end, 850)) : Math.max(run, kRun);
+    for (let i = m - 1; i >= 0 && c.s[i] > end - scanSpan; i--) {
+      if (qLo <= qHi) {
+        const pn = c.north[i];
+        const pe = c.east[i];
+        const segAt = (k: number) => {
+          const an = P.north[k];
+          const ae = P.east[k];
+          const dn = P.north[k + 1] - an;
+          const de = P.east[k + 1] - ae;
+          const l2 = dn * dn + de * de;
+          const u = l2 > 0 ? Math.min(1, Math.max(0, ((pn - an) * dn + (pe - ae) * de) / l2)) : 0;
+          const qn = an + dn * u;
+          const qe = ae + de * u;
+          const vn = qn - pn;
+          const ve = qe - pe;
+          return { d2: vn * vn + ve * ve, u, vn, ve, pSide: dn * (pe - ae) - de * (pn - an) >= 0 ? 1 : -1 };
+        };
+        let best = segAt(nearK);
+        for (let moved = true; moved; ) {
+          moved = false;
+          for (const dk of [-6, -2, -1, 1, 2, 6]) {
+            const rk = nearK + dk;
+            if (rk < qLo || rk > qHi) continue;
+            const cand = segAt(rk);
+            if (cand.d2 < best.d2) {
+              best = cand;
+              nearK = rk;
+              moved = true;
+            }
+          }
+        }
+        const dP = Math.sqrt(best.d2);
+        if (dP > 1e-3) {
+          const i0 = Math.max(0, i - 1);
+          const i1 = Math.min(m - 1, i + 1);
+          const cdn = c.north[i1] - c.north[i0];
+          const cde = c.east[i1] - c.east[i0];
+          const cl = Math.hypot(cdn, cde) || 1;
+          // Unit right-normal of c dotted with unit vector from c[i] toward nearest point on P:
+          const proj = (-cde * best.vn + cdn * best.ve) / (cl * dP);
+          const wetSide = best.pSide > 0 ? fp.wetR : fp.wetL;
+          const bedSide = best.pSide > 0 ? fp.bedR : fp.bedL;
+          const wetP = wetSide[nearK] + (wetSide[nearK + 1] - wetSide[nearK]) * best.u;
+          const bedP = bedSide[nearK] + (bedSide[nearK + 1] - bedSide[nearK]) * best.u;
+          const kP = recKArr ? recKArr[nearK] + (recKArr[nearK + 1] - recKArr[nearK]) * best.u : 1;
+          const clearP = kP > 1.15 ? Math.max(wetP + 1.5, 0.82 * bedP) : wetP + 1.5;
+          if (proj > 0.12) {
+            const capR = Math.max(f.wetR[i] + 0.2, (dP - clearP) / proj);
+            if (f.bedR[i] > capR) f.bedR[i] = capR;
+          } else if (proj < -0.12) {
+            const capL = Math.max(f.wetL[i] + 0.2, (dP - clearP) / -proj);
+            if (f.bedL[i] > capL) f.bedL[i] = capL;
+          }
+        }
+      }
+      if (c.s[i] > end - run && fullAt > end - run + 1e-3) {
+        const t = smooth(end - run, fullAt, c.s[i]);
+        f.bedR[i] += (f.wetR[i] + 0.2 - f.bedR[i]) * t;
+        f.bedL[i] += (f.wetL[i] + 0.2 - f.bedL[i]) * t;
+      }
+      if (c.s[i] > end - kRun) {
+        const tk = c.s[i] >= end - run || kRun <= run + 1e-3 ? 1 : smooth(end - kRun, end - run, c.s[i]);
+        if (KS) KS[i] += (1 - KS[i]) * tk;
+        if (sh) sh[i] *= 1 - tk;
+      }
     }
   }
   // A braided bed's threads (channelForm.ts braidAt): K at each sample, and the braid's phases along the line from a
@@ -2460,18 +2535,20 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     // advance along that smooth valley-bed line rather than along the meandering main thread.)
     const midN = new Float64Array(m);
     const midE = new Float64Array(m);
+    const hbArr = Float32Array.from(f.bedR, (b, i) => 0.5 * (b + f.bedL[i]));
+    const rawXc = Float64Array.from(f.bedR, (b, i) => 0.5 * (b - f.bedL[i]));
+    const smXc = smoothArc(c.s, rawXc, (i) => Math.max(140, 1.5 * hbArr[i]));
     for (let i = 0; i < m; i++) {
       const i0 = Math.max(0, i - 1);
       const i1 = Math.min(m - 1, i + 1);
       const tl = Math.hypot(c.north[i1] - c.north[i0], c.east[i1] - c.east[i0]) || 1;
-      const xc = 0.5 * (f.bedR[i] - f.bedL[i]);
+      const xc = smXc[i];
       midN[i] = c.north[i] - ((c.east[i1] - c.east[i0]) / tl) * xc;
       midE[i] = c.east[i] + ((c.north[i1] - c.north[i0]) / tl) * xc;
     }
-    const hbArr = Float32Array.from(f.bedR, (b, i) => 0.5 * (b + f.bedL[i]));
     const rows0 = braidRows(midN, midE, c.s, hbArr);
     for (let i = 0; i < m; i++) {
-      const xc = 0.5 * (f.bedR[i] - f.bedL[i]);
+      const xc = smXc[i];
       midN[i] = c.north[i] - rows0.te[i] * xc;
       midE[i] = c.east[i] + rows0.tn[i] * xc;
     }
@@ -2541,13 +2618,15 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
     const jS = joinSOf(li);
     const jIdx = Math.min(P.s.length - 1, Math.max(0, segmentAt(P.s, jS)));
     const bz = fp.braid;
+    const reg = flows[li].regime;
     const end = c.s[m - 1];
-    if (bz && bz.K[jIdx] > 1.1) {
+    if (bz && bz.K[jIdx] > 1.35) {
       const bw = bz.rows;
       let enter = -1;
       let enterLvl = P.level[jIdx];
       const rlMap = new Float64Array(m).fill(NaN);
       for (let i = m - 1; i >= 0 && end - c.s[i] <= 900; i--) {
+        if (i < m - 1 && reg[i] === REGIME.fall) break;
         const pn = c.north[i];
         const pe = c.east[i];
         if (rowFrame(bw.n, bw.e, bw.tn, bw.te, rowAt(bw.idx, jIdx), pn, pe) && braidTwin(bz.twin, rowHit.j, pn, pe) && twinHit.K > 1.05 && Math.abs(twinHit.u) <= 1.02) {
@@ -2563,7 +2642,8 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       if (enter >= 0) {
         if (enter > 0) {
           for (let i = enter - 1; i >= 0; i--) {
-            const cap = enterLvl + 0.15 * (c.s[enter] - c.s[i]);
+            if (reg[i] === REGIME.fall) break;
+            const cap = enterLvl + 0.10 * (c.s[enter] - c.s[i]);
             if (c.level[i] <= cap) break;
             c.level[i] = cap;
           }
@@ -2581,12 +2661,16 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
         // Walk from `enter` to `m - 1` across the braided bed to find the first active wet thread of P it joins.
         let firstWet = m - 1;
         let recLift = smooth(1.0, 1.65, bz.K[jIdx]);
+        const trimSpan = Math.max(18, Math.min(95, 0.45 * (f.bedR[enter] + f.bedL[enter])));
+        const trimEnd = Math.min(end, c.s[enter] + trimSpan);
         for (let i = enter; i < m; i++) {
           const pn = c.north[i];
           const pe = c.east[i];
-          const trimT = smooth(c.s[enter], c.s[enter] + 18, c.s[i]);
-          f.bedR[i] += (f.wetR[i] + 0.12 - f.bedR[i]) * trimT;
-          f.bedL[i] += (f.wetL[i] + 0.12 - f.bedL[i]) * trimT;
+          if (!f.braid || f.braid.K[i] <= 1.02) {
+            const trimT = trimEnd > c.s[enter] + 1e-3 ? smooth(c.s[enter], trimEnd, c.s[i]) : 1;
+            f.bedR[i] += (f.wetR[i] + 0.12 - f.bedR[i]) * trimT;
+            f.bedL[i] += (f.wetL[i] + 0.12 - f.bedL[i]) * trimT;
+          }
           if (needRibbonAttrs && rowFrame(bw.n, bw.e, bw.tn, bw.te, rowAt(bw.idx, jIdx), pn, pe) && braidTwin(bz.twin, rowHit.j, pn, pe) && twinHit.K > 1.05) {
             recLift = Math.max(recLift, smooth(1.0, 1.65, twinHit.K));
             const inMain = Math.abs(twinHit.u - twinHit.um) * twinHit.hb <= 0.9 * twinHit.w;
@@ -2603,14 +2687,14 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
           const mIn = new Float32Array(m);
           const ownWet = Math.max(1.5, 0.5 * (f.wetR[firstWet] + f.wetL[firstWet]));
           const sFeather0 = c.s[firstWet];
-          const sFeather1 = Math.min(end, c.s[firstWet] + Math.max(8, 2.4 * ownWet));
+          const sFeather1 = Math.min(end, c.s[firstWet] + Math.max(12, 3.0 * ownWet));
           let ib: Uint8Array | undefined;
           for (let i = enter; i < m; i++) {
             if (c.s[i] >= sFeather0) {
               mIn[i] = sFeather1 > sFeather0 + 1e-3 ? smooth(sFeather0, sFeather1, c.s[i]) : 1;
             }
             bCross[i] = recLift * 1.04 * (1 - 0.85 * mIn[i]);
-            if (li >= nR && i > firstWet + 1 && mIn[i] >= 0.98) {
+            if (i > firstWet + 1 && mIn[i] >= 0.98) {
               if (!ib) ib = new Uint8Array(m);
               ib[i] = 1;
             }
@@ -2652,6 +2736,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
         return { d2: qn * qn + qe * qe, t, side: dn * (pe - ae) - de * (pn - an) >= 0 ? 1 : -1 };
       };
       for (let i = m - 1; i >= 0 && end - c.s[i] <= 450; i--) {
+        if (i < m - 1 && reg[i] === REGIME.fall) break;
         const pn = c.north[i];
         const pe = c.east[i];
         let best = segDist2(curK, pn, pe);
@@ -2692,6 +2777,9 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
           const wTrim = smooth(bedP + 0.65 * ownWet, Math.max(wetP + 0.1, bedP - 0.35 * ownWet), dP);
           f.bedR[i] += (f.wetR[i] + 0.12 - f.bedR[i]) * wTrim;
           f.bedL[i] += (f.wetL[i] + 0.12 - f.bedL[i]) * wTrim;
+          const barFrac = Math.min(1, Math.max(0, (dP - wetP) / Math.max(1, bedP - wetP)));
+          const barCap = rl + 0.04 + 0.38 * barFrac;
+          if (c.level[i] > barCap) c.level[i] = barCap;
           enterBarI = i;
           if (dP > 2) approachSide = best.side;
           if (curK < kMinHit) kMinHit = curK;
@@ -2709,9 +2797,12 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
           break;
         }
       }
-      if (enterWetI > 0) {
-        for (let i = enterWetI - 1; i >= 0; i--) {
-          const cap = enterWetLvl + 0.15 * (c.s[enterWetI] - c.s[i]);
+      const gradeFromI = enterBarI >= 0 ? enterBarI : enterWetI;
+      if (gradeFromI > 0) {
+        const gradeLvl = gradeFromI === enterWetI ? enterWetLvl : c.level[gradeFromI];
+        for (let i = gradeFromI - 1; i >= 0; i--) {
+          if (reg[i] === REGIME.fall) break;
+          const cap = gradeLvl + 0.10 * (c.s[gradeFromI] - c.s[i]);
           if (c.level[i] <= cap) break;
           c.level[i] = cap;
         }
@@ -2767,11 +2858,12 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
           for (let q = a; q <= b; q++) jk[q] = 1;
         }
         const mIn = new Float32Array(m);
-        const bCross = enterBarI >= 0 ? new Float32Array(m) : undefined;
+        const recLift = bz ? smooth(1.0, 1.65, bz.K[jIdx]) : 0;
+        const bCross = enterBarI >= 0 && recLift > 0.01 ? new Float32Array(m) : undefined;
         if (bCross && enterBarI >= 0) {
           const sEnter = c.s[enterBarI];
           for (let i = enterBarI - 1; i >= 0 && sEnter - c.s[i] <= 36; i--) {
-            bCross[i] = smooth(sEnter - 36, sEnter, c.s[i]);
+            bCross[i] = recLift * 1.04 * smooth(sEnter - 36, sEnter, c.s[i]);
           }
         }
         const sJoinActual = P.s[endK] + (P.s[endK + 1] - P.s[endK]) * endT;
@@ -2785,15 +2877,15 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
           sampleAt(P.s, P.level, sJoinActual + 2 * step) >= 0.35 &&
           mask.at(c.north[m - 1], c.east[m - 1]) === -Infinity;
         if (canTail) {
-          // Only begin gentle mouthIn once the outer bank is inside P's wet water; finish feathering in the 2 tangent tail rows.
-          for (let i = Math.max(0, enterBarI); i < m - 1; i++) {
+          // Feather mouthIn smoothly once c enters P's wet water, finishing across the 2 tangent tail rows.
+          for (let i = Math.max(0, enterBarI); i < m; i++) {
             const ownW = Math.max(1.2, 0.5 * (f.wetR[i] + f.wetL[i]));
-            const outerEdgeD = dPBar[i] + 0.85 * ownW * cosBar[i];
-            if (outerEdgeD < wetPBar[i]) {
-              mIn[i] = 0.22 * smooth(wetPBar[i], 0, outerEdgeD);
+            const startD = Math.max(0.5, wetPBar[i] + 0.35 * ownW * cosBar[i]);
+            if (dPBar[i] < startD) {
+              mIn[i] = 0.48 * smooth(startD, 0, dPBar[i]);
             }
           }
-          mIn[m - 1] = 0.08;
+          mIn[m - 1] = Math.max(mIn[m - 1], 0.48);
           const makeTailRow = (sv: number, tBlend: number, mVal: number, margin: number): TailRow => {
             const k = Math.min(pEndIdx - 1, Math.max(0, segmentAt(P.s, sv)));
             const segL = Math.max(1e-9, P.s[k + 1] - P.s[k]);
@@ -2827,23 +2919,42 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
               glacial: 0,
             };
           };
-          const t1 = makeTailRow(sJoinActual + step, 0.55, 0.55, 0.3);
+          const t1 = makeTailRow(sJoinActual + step, 0.6, 0.80, 0.3);
           const t2 = makeTailRow(sJoinActual + 2 * step, 1.0, 1.0, 0.45);
           if (t2.level > t1.level) t2.level = t1.level;
           mouthTailOf[li] = [t1, t2];
         } else {
           for (let i = Math.max(0, enterBarI); i < m; i++) {
             const ownW = Math.max(1.2, 0.5 * (f.wetR[i] + f.wetL[i]));
-            const outer = Math.max(2, wetPBar[i] - 0.5 * ownW * cosBar[i]);
+            const outer = Math.max(2, wetPBar[i] + 0.25 * ownW * cosBar[i]);
             if (dPBar[i] < outer) mIn[i] = smooth(outer, 0, dPBar[i]);
           }
           mIn[m - 1] = 1;
         }
         if (bCross && enterBarI >= 0) {
-          for (let i = enterBarI; i < m; i++) bCross[i] = Math.max(0, 1 - mIn[i]);
+          for (let i = enterBarI; i < m; i++) bCross[i] = recLift * 1.04 * Math.max(0, 1 - mIn[i]);
           braidCrossOf[li] = bCross;
         }
         mouthInOf[li] = mIn;
+      }
+    }
+    if (needRibbonAttrs && f.braid) {
+      let peakOwnLift = 0;
+      for (let i = m - 1; i >= 0 && end - c.s[i] <= 500; i--) {
+        const lv = smooth(1.0, 1.65, f.braid.K[i]);
+        if (lv > peakOwnLift) peakOwnLift = lv;
+      }
+      if (peakOwnLift > 0.05) {
+        const recEndLift = bz ? smooth(1.0, 1.65, bz.K[jIdx]) : 0;
+        const mIn = mouthInOf[li];
+        let bCross = braidCrossOf[li];
+        if (!bCross) bCross = braidCrossOf[li] = new Float32Array(m);
+        for (let i = m - 1; i >= 0 && end - c.s[i] <= 460; i--) {
+          const uT = smooth(end - 440, end, c.s[i]);
+          const mVal = mIn ? mIn[i] : 0;
+          const bridge = (peakOwnLift + (recEndLift - peakOwnLift) * uT) * (1 - 0.85 * mVal);
+          if (bridge > bCross[i]) bCross[i] = bridge;
+        }
       }
     }
   }
@@ -2926,13 +3037,13 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       const tail = mouthTailOf[li];
       if (tail) {
         const ownEndG = gl ? gl[gl.length - 1] : 0;
-        tail[0].glacial = ownEndG + (targetG - ownEndG) * 0.45;
-        tail[1].glacial = ownEndG + (targetG - ownEndG) * 0.85;
+        tail[0].glacial = ownEndG + (targetG - ownEndG) * 0.82;
+        tail[1].glacial = targetG;
       }
       if (!gl && targetG <= 1e-4) continue;
       if (!gl) gl = glacialOf[li] = new Float32Array(allLines[li].s.length);
       for (let i = 0; i < gl.length; i++) {
-        if (mIn[i] > 0) gl[i] += (targetG - gl[i]) * 0.7 * mIn[i];
+        if (mIn[i] > 0) gl[i] += (targetG - gl[i]) * Math.min(1, 1.35 * mIn[i]);
       }
     }
   }
@@ -3187,7 +3298,7 @@ export function buildNetworkHydrology(natural: (north: number, east: number) => 
       }
       return false;
     });
-    if (out.bedFrame && bfFound && bfDist <= CHANNEL_REACH) {
+    if (out.bedFrame && bfFound && bfDist <= bfBed + CHANNEL_REACH) {
       if (bfBeyond === 0 && bfSecondMargin < 16 && Math.abs(bfMargin) < 16) {
         const filleted = sminN(bfMargin, bfSecondMargin, 6);
         bfBed += bfMargin - filleted;

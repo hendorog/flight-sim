@@ -408,6 +408,7 @@ export function traceStreams(p: { d: Drainage; mask: LakeMask; route: (north: nu
   // --- What a trace may reach: the rivers' channels (and every stream once traced). A raster-sized array, 0 where
   // nothing is, else line * 65536 + sample + 1 (a line's samples are far fewer than 65536).
   const occ = new Int32Array(R * R);
+  const inRiverValley = new Uint8Array(R * R);
   const mark = (k: number, line: number, idx: number): void => {
     if (occ[k] === 0) occ[k] = line * 65536 + Math.min(65534, idx) + 1;
   };
@@ -416,19 +417,27 @@ export function traceStreams(p: { d: Drainage; mask: LakeMask; route: (north: nu
   for (let li = 0; li < nR; li++) {
     const r = rivers[li];
     let last = -Infinity;
+    let lastV = -Infinity;
     for (let i = 0; i < r.north.length; i++) {
       if (r.s[i] - last < 100 && i < r.north.length - 1) continue;
       last = r.s[i];
       const rad = r.halfWidth[i] + RIVER_TOUCH;
-      const ri0 = Math.ceil((r.north[i] - rad - ORIGIN) / LAKE_RASTER);
-      const ri1 = Math.floor((r.north[i] + rad - ORIGIN) / LAKE_RASTER);
-      const rj0 = Math.ceil((r.east[i] - rad - ORIGIN) / LAKE_RASTER);
-      const rj1 = Math.floor((r.east[i] + rad - ORIGIN) / LAKE_RASTER);
+      const doValley = r.s[i] - lastV >= 220 || i === r.north.length - 1;
+      if (doValley) lastV = r.s[i];
+      const vRad = doValley ? Math.max(320, r.halfWidth[i] * 8 + RIVER_TOUCH) : rad;
+      const ri0 = Math.ceil((r.north[i] - vRad - ORIGIN) / LAKE_RASTER);
+      const ri1 = Math.floor((r.north[i] + vRad - ORIGIN) / LAKE_RASTER);
+      const rj0 = Math.ceil((r.east[i] - vRad - ORIGIN) / LAKE_RASTER);
+      const rj1 = Math.floor((r.east[i] + vRad - ORIGIN) / LAKE_RASTER);
       for (let ri = Math.max(0, ri0); ri <= Math.min(R - 1, ri1); ri++) {
         for (let rj = Math.max(0, rj0); rj <= Math.min(R - 1, rj1); rj++) {
           const dn = ORIGIN + ri * LAKE_RASTER - r.north[i];
           const de = ORIGIN + rj * LAKE_RASTER - r.east[i];
-          if (dn * dn + de * de <= rad * rad) mark(ri * R + rj, li, i);
+          const d2 = dn * dn + de * de;
+          if (d2 <= vRad * vRad) {
+            if (doValley) inRiverValley[ri * R + rj] = 1;
+            if (d2 <= rad * rad) mark(ri * R + rj, li, i);
+          }
         }
       }
     }
@@ -917,10 +926,18 @@ export function traceStreams(p: { d: Drainage; mask: LakeMask; route: (north: nu
   const recv = (k: number): number => (rdir[k] < 0 ? -1 : k + DI[rdir[k]] * R + DJ[rdir[k]]);
   const cellKm2 = (LAKE_RASTER / 1000) ** 2;
   const area = new Float32Array(N).fill(cellKm2);
+  const streamArea = new Float32Array(N).fill(cellKm2);
   for (let i = no - 1; i >= 0; i--) {
     const c = order[i];
     const r = recv(c);
-    if (r >= 0) area[r] += area[c];
+    if (r >= 0) {
+      area[r] += area[c];
+      if (occ[c] === 0) {
+        // Along a major river's carved valley floor, parallel floodplain cells drain into the river rather than
+        // compounding hundreds of km² of phantom river-basin area into small side creeks crossing the floodplain.
+        streamArea[r] += inRiverValley[c] && inRiverValley[r] ? Math.min(streamArea[c], 2.5) : streamArea[c];
+      }
+    }
   }
   /** How far each point's water runs to its outlet, raster steps. */
   const toOutlet = new Float32Array(N);
@@ -1176,7 +1193,7 @@ export function traceStreams(p: { d: Drainage; mask: LakeMask; route: (north: nu
     report.outlets++;
     fires.outlets++;
     report.outletSteps += t.path.length;
-    courses.push({ path: t.path, pathA: t.path.map((k) => a0 + area[k]), end: t.end, area0: Math.max(1, a0), pool: id, first, avoid: null, lakeAvoid: lakeWalls.size ? lakeWalls : null });
+    courses.push({ path: t.path, pathA: t.path.map((k) => a0 + streamArea[k]), end: t.end, area0: Math.max(1, a0), pool: id, first, avoid: null, lakeAvoid: lakeWalls.size ? lakeWalls : null });
   }
   const nOutlets = courses.length;
   // --- Where a stream heads: where the routing's catchment reaches the ground's own channel head - the threshold
@@ -1254,7 +1271,7 @@ export function traceStreams(p: { d: Drainage; mask: LakeMask; route: (north: nu
     }
     const t = walk([q], -1, Gr[q], null, null);
     if (t.end.kind === 'channel' && t.end.line < 0) chainStats.crossed++;
-    courses.push({ path: t.path, pathA: t.path.map((k) => area[k]), end: t.end, area0: area[q], pool: -1, first: null, avoid: null, lakeAvoid: null });
+    courses.push({ path: t.path, pathA: t.path.map((k) => streamArea[k]), end: t.end, area0: streamArea[q], pool: -1, first: null, avoid: null, lakeAvoid: null });
   }
   chainStats.msTrace = performance.now() - tc;
   // --- Every hollow on a course decided (its pond stands before any level is read).

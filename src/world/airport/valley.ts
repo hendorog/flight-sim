@@ -14,11 +14,11 @@ import { cylGeo, GeometryBatch, placement, ribbonGeo } from './geom';
 import { ACCESS_ROAD, localToNed } from './layout';
 import { LIGHT_COLORS, LightKind, type LightSpec } from './lights';
 import { rng } from './noise';
-import { seeded } from '../worldSeed';
+import { seeded, worldSeed } from '../worldSeed';
 import { STREET_ILLUMINANCE, type SharedUniforms } from './shared';
 import { SCENE_UNITS_PER_LUX } from '../../core/context';
 import { computeBiome, coverShape, makeBiome, makeCoverShape } from '../terrain/biome';
-import { hydrology, makeSample, sampleTerrain } from '../terrain/heightfield';
+import { hydrology, makeSample, sampleTerrain, terrainHeight } from '../terrain/heightfield';
 import { reservoirLevelAt } from '../terrain/corridorMask';
 import { onRoadVerge, regionalRoads, ROAD_HALF_WIDTH, ROAD_KIND_SEALED, villageSites } from '../terrain/roads';
 import { buildBridges } from './bridges';
@@ -84,6 +84,8 @@ export function findTownSite(heightAt: HeightFn): { north: number; east: number;
     const hy = heightAt(n, e + s) - heightAt(n, e - s);
     return Math.hypot(hx, hy) / (2 * s);
   };
+  const checkSeededWater = worldSeed() !== 0 && heightAt === terrainHeight;
+  const townSample = checkSeededWater ? makeSample() : null;
   let best = { n: 0, e: 0, score: Infinity };
   for (let ring = 3400; ring <= 7600; ring += 700) {
     for (let k = 0; k < 28; k++) {
@@ -93,14 +95,30 @@ export function findTownSite(heightAt: HeightFn): { north: number; east: number;
       // On the terrace above the river's floodplain, not out on it among the meanders.
       hydrology.queryValley(n, e, valleyHit);
       if (valleyHit.dist < valleyHit.floodplain + TOWN_FLOODPLAIN_CLEAR) continue;
-      let s = 0, wet = 0;
+      if (townSample) {
+        sampleTerrain(n, e, townSample);
+        if (
+          townSample.ground <= Math.max(WATER_LEVEL + 2, townSample.standing + 1.5, townSample.river + 1.5) ||
+          (townSample.riverHalfWidth > 0 && townSample.riverDist < townSample.riverHalfWidth + TOWN_RADIUS + 80)
+        ) {
+          continue;
+        }
+      }
+      let s = 0, wet = 0, inBed = false;
       for (let j = 0; j < 9; j++) {
         const b = (j / 9) * Math.PI * 2;
         const rr = j === 0 ? 0 : 450;
         const pn = n + Math.cos(b) * rr, pe = e + Math.sin(b) * rr;
         s += slope(pn, pe, 40);
-        if (heightAt(pn, pe) < WATER_LEVEL + 2) wet++;
+        if (townSample) {
+          sampleTerrain(pn, pe, townSample);
+          if (townSample.riverHalfWidth > 0 && townSample.riverDist < townSample.riverHalfWidth + 60) inBed = true;
+          if (townSample.ground < Math.max(WATER_LEVEL + 2, townSample.standing + 1.5, townSample.river + 1.5)) wet++;
+        } else if (heightAt(pn, pe) < WATER_LEVEL + 2) {
+          wet++;
+        }
       }
+      if (inBed) continue;
       const score = s / 9 + wet * 0.05 + ring / 200000;
       if (score < best.score) best = { n, e, score };
     }
@@ -123,8 +141,19 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     const hy = heightAt(n, e + s) - heightAt(n, e - s);
     return Math.hypot(hx, hy) / (2 * s);
   };
-  const buildable = (n: number, e: number): boolean =>
-    heightAt(n, e) > WATER_LEVEL + 1 && slope(n, e, 15) < MAX_BUILD_SLOPE && reservoirLevelAt(n, e) === -Infinity;
+  const useRealTerrain = heightAt === terrainHeight;
+  const wSample = makeSample();
+  const clearOfWaterAndBed = (n: number, e: number, minClearAbove: number, bedMargin: number): boolean => {
+    if (reservoirLevelAt(n, e) !== -Infinity) return false;
+    if (!useRealTerrain) return heightAt(n, e) > WATER_LEVEL + minClearAbove;
+    sampleTerrain(n, e, wSample);
+    if (wSample.ground <= WATER_LEVEL + minClearAbove) return false;
+    if (wSample.ground <= Math.max(wSample.standing, wSample.river) + minClearAbove) return false;
+    if (wSample.riverHalfWidth > 0 && wSample.riverDist < wSample.riverHalfWidth + bedMargin) return false;
+    return true;
+  };
+  const buildable = (n: number, e: number, bedMargin = 22): boolean =>
+    clearOfWaterAndBed(n, e, 1, bedMargin) && slope(n, e, 15) < MAX_BUILD_SLOPE;
 
   const town = findTownSite(heightAt);
 
@@ -161,7 +190,7 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const n = a.n + (b.n - a.n) * t, e = a.e + (b.e - a.e) * t;
-      const ok = heightAt(n, e) > WATER_LEVEL + 0.5 && slope(n, e, step / 2) < MAX_ROAD_SLOPE && !(clearOfAirport && nearAirport(n, e, 100));
+      const ok = clearOfWaterAndBed(n, e, 0.5, 6) && slope(n, e, step / 2) < MAX_ROAD_SLOPE && !(clearOfAirport && nearAirport(n, e, 100));
       if (ok) cur.push(worldPoint(n, e, ROAD_LIFT));
       if ((!ok || i === steps) && cur.length > 1) runs.push(cur);
       if (!ok) cur = [];
@@ -351,14 +380,16 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     if (town && Math.hypot(n - town.north, e - town.east) < 1100) continue;
     if (villageSites().some((v) => Math.hypot(n - v.north, e - v.east) < v.radius + 400)) continue;
     if (farms.some((f) => Math.hypot(f.n - n, f.e - e) < 700)) continue;
-    if (!buildable(n, e) || slope(n, e, 60) > 0.08 || wooded(n, e) || onRoadVerge(n, e, 40)) continue;
-    farms.push({ n, e });
+    if (!buildable(n, e, 55) || slope(n, e, 60) > 0.08 || wooded(n, e) || onRoadVerge(n, e, 40)) continue;
     const rot = r() * Math.PI;
     const c = Math.cos(rot), s = Math.sin(rot);
     const at = (x: number, y: number) => ({ north: n + x * c - y * s, east: e + x * s + y * c });
-    placed.push({ ...at(0, 0), rot, w: 11, d: 9, h: 5.6, color: pick(houseWall), roof: { h: 2.6, color: pick(roofCols) }, windows: true });
-    placed.push({ ...at(28, 6), rot, w: 16 + r() * 8, d: 12 + r() * 4, h: 6, color: new THREE.Color(r() < 0.5 ? 0x7a2a20 : 0x8a8a84), roof: { h: 4, color: new THREE.Color(0x4a4a4c) }, windows: false });
-    if (r() < 0.7) placed.push({ ...at(24, -18), rot, w: 22, d: 10, h: 4.5, color: new THREE.Color(0x9a9a94), roof: { h: 1.5, color: new THREE.Color(0x5a5a5c) }, windows: false });
+    const pHouse = at(0, 0), pBarn = at(28, 6), pShed = at(24, -18);
+    if (!buildable(pHouse.north, pHouse.east, 22) || !buildable(pBarn.north, pBarn.east, 22) || !buildable(pShed.north, pShed.east, 22)) continue;
+    farms.push({ n, e });
+    placed.push({ ...pHouse, rot, w: 11, d: 9, h: 5.6, color: pick(houseWall), roof: { h: 2.6, color: pick(roofCols) }, windows: true });
+    placed.push({ ...pBarn, rot, w: 16 + r() * 8, d: 12 + r() * 4, h: 6, color: new THREE.Color(r() < 0.5 ? 0x7a2a20 : 0x8a8a84), roof: { h: 4, color: new THREE.Color(0x4a4a4c) }, windows: false });
+    if (r() < 0.7) placed.push({ ...pShed, rot, w: 22, d: 10, h: 4.5, color: new THREE.Color(0x9a9a94), roof: { h: 1.5, color: new THREE.Color(0x5a5a5c) }, windows: false });
     // Farm track to the nearest road point within 1.5 km (a town street or a regional road).
     let nearest: { n: number; e: number } | null = null, nd = 1500;
     const here = worldPoint(n, e, 0);
@@ -479,9 +510,9 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
             const hn = n + Math.cos(b + side * Math.PI / 2) * off, he = e + Math.sin(b + side * Math.PI / 2) * off;
             if (lotFree(hn, he, core ? 13 : 11)) house(hn, he, b, core);
           }
-          // Street lights through the middle of the village, on one side (not in a lane's mouth).
+          // Street lights through the middle of the village, on one side (not in a lane's mouth or riverbed).
           const ln = n + Math.cos(b + Math.PI / 2) * 6, le = e + Math.sin(b + Math.PI / 2) * 6;
-          if (dc < R * 0.6 && laneClear(ln, le, 6)) lamp(ln, le, STREET_POLE, LIGHT_COLORS.sodium, 6000);
+          if (dc < R * 0.6 && laneClear(ln, le, 6) && clearOfWaterAndBed(ln, le, 0.5, 8)) lamp(ln, le, STREET_POLE, LIGHT_COLORS.sodium, 6000);
         }
       }
     }
@@ -506,7 +537,8 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
       // The lamps the road material's light pools assume: every spacing from `first`, alternating sides.
       for (let j = 0, t = 20; t < len - HEAD_RADIUS; j++, t += STREET_CLASSES.residential.spacing) {
         const off = (j % 2 ? 1 : -1) * 4.5;
-        lamp(sn + ca * t + Math.cos(a + Math.PI / 2) * off, se + sa * t + Math.sin(a + Math.PI / 2) * off, STREET_POLE, LIGHT_COLORS.sodium, STREET_CLASSES.residential.cd);
+        const ln = sn + ca * t + Math.cos(a + Math.PI / 2) * off, le = se + sa * t + Math.sin(a + Math.PI / 2) * off;
+        if (clearOfWaterAndBed(ln, le, 0.5, 8)) lamp(ln, le, STREET_POLE, LIGHT_COLORS.sodium, STREET_CLASSES.residential.cd);
       }
       const onLane = (n: number, e: number) => buildable(n, e) && !nearAirport(n, e, 150) && !onRoadVerge(n, e, 3);
       for (let t = 26; t < len - 14; t += 26 + vr() * 6) {
