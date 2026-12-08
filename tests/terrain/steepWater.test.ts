@@ -11,7 +11,7 @@ import { buildTreeCell, TREE_STRIDE } from '../../src/world/terrain/vegetation/p
 import type { FlowHit } from '../../src/world/terrain/hydrology';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run its slowest test here takes up to about 23 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 afterAll(() => {
   setWorldSeed(0);
@@ -88,8 +88,10 @@ describe('seed 42 steep channels', () => {
         hydrology.queryFlow!(north, east, hit);
         if (hit.line >= 0 && hit.dist < hit.halfWidth * 0.8 && hit.level > ground + 0.3) {
           inWater++;
-          // A rock in the water shows its top over the surface.
-          expect(ground + dy + hy).toBeGreaterThan(hit.level - 0.25);
+          // A rock in the water shows its top over the surface: the water as the terrain has it at the rock. (The
+          // hit's level is its nearest centreline sample's, a row away along the channel: on a rapid falling one in
+          // eight that is 0.7 m off the water beside the rock.)
+          expect(ground + dy + hy).toBeGreaterThan((Number.isFinite(s.river) ? s.river : hit.level) - 0.25);
         }
       }
     }

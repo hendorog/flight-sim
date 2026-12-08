@@ -166,6 +166,7 @@ describe('increment 2 era hooks', () => {
       request: () => {},
       integrate: () => {},
       evict: () => {},
+      syncHydrologyVisuals: () => {},
       uploader: null,
       waterUniforms: { uTime: { value: 0 }, uSkyColor: { value: new THREE.Color() }, uHazeColor: { value: new THREE.Color() } },
       preset: { uploadsPerFrame: 1 },
@@ -173,7 +174,9 @@ describe('increment 2 era hooks', () => {
       grass: null,
       eraLayers: [{ object: new THREE.Object3D(), update: () => calls.push(1), dispose: () => {} }],
     };
-    const ctx = { camera: new THREE.PerspectiveCamera(), sky: { skyColor: new THREE.Color(), hazeColor: new THREE.Color(), sunDir: new THREE.Vector3(0, 1, 0) } };
+    // (The weather and the clock are for the catchment hydrology the update steps: the default day's, at time 0.)
+    const { defaultWeather } = await import('../../src/core/types');
+    const ctx = { camera: new THREE.PerspectiveCamera(), sky: { skyColor: new THREE.Color(), hazeColor: new THREE.Color(), sunDir: new THREE.Vector3(0, 1, 0) }, weather: defaultWeather(), simTime: 0 };
     await useEra('present');
     const t0 = ERA_UNIFORMS.uEraTime.value;
     (TerrainSystem.prototype.update as (this: unknown, dt: number, ctx: unknown) => void).call(fake, 0.25, ctx);

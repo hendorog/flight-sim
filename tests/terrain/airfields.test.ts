@@ -9,7 +9,7 @@ import { AIRFIELD_COUNT, AIRFIELD_RING } from '../../src/world/terrain/airfieldS
 import { makeSample, sampleTerrain } from '../../src/world/terrain/heightfield';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run its slowest test here takes up to about 24 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 afterAll(() => {
   setWorldSeed(0);

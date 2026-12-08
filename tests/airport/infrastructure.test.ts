@@ -25,7 +25,7 @@ import { buildTreeCell, TREE_STRIDE, WALL_STRIDE } from '../../src/world/terrain
 import { createDamTailChannelGeometries, createReservoirGeometries } from '../../src/world/terrain/water';
 import { damTailChannelFor, inDamTailChannel, setDamTailChannels } from '../../src/world/terrain/damTailChannel';
 
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 const SEEDS = [0, 1, 7];
 
@@ -51,7 +51,9 @@ describe('algorithmic power pylons and radio masts across world seeds', () => {
         `seed 0 infra: ${ms.toFixed(0)} ms, ${plan.substations.length} substations, ${plan.pylons.length} pylons, ${plan.spans.length} spans, ${plan.masts.length} masts | pylon2=(${p.north.toFixed(0)},${p.east.toFixed(0)},g=${p.ground.toFixed(0)},hdg=${p.heading.toFixed(2)}) guyed=(${gm.north.toFixed(0)},${gm.east.toFixed(0)},g=${gm.ground.toFixed(0)},H=${gm.height}) lattice=(${lm.north.toFixed(0)},${lm.east.toFixed(0)},g=${lm.ground.toFixed(0)},H=${lm.height})`,
       );
     }
-    expect(ms).toBeLessThan(600);
+    // (A sanity bound on the plan's cost: 0.2 to 0.4 s with the machine to itself, up to 1.2 s measured in a full
+    // parallel run of the suite.)
+    expect(ms).toBeLessThan(2500);
     // Substations, lattice pylons and spans exist in every seed.
     expect(plan.substations.length).toBeGreaterThanOrEqual(2);
     expect(plan.pylons.length).toBeGreaterThan(25);
@@ -235,7 +237,7 @@ describe('algorithmic power pylons and radio masts across world seeds', () => {
     }
   });
 
-  it('sites occasional watertight hydro dams + impounded reservoirs in narrow large-catchment valleys and wires pylons to them', { timeout: 180_000 }, () => {
+  it('sites occasional watertight hydro dams + impounded reservoirs in narrow large-catchment valleys and wires pylons to them', { timeout: 540_000 }, () => {
     setEra('present');
     const sweepSeeds = [0, 1, 2, 7, 42];
     let seedsWithDams = 0;

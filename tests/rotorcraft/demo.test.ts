@@ -75,5 +75,5 @@ describe('live R22 flights through the app physics and scenery', () => {
     flight.stop();
     sim.step(.1);
     expect(sim.state.time).toBeGreaterThan(stoppedAt);
-  }, 120000);
+  }, 360_000);
 });

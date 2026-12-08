@@ -15,7 +15,7 @@ import type { ChannelNear } from '../../src/world/terrain/hydrology';
 import { layoutReport } from '../../src/world/terrain/seededLayout';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run its slowest test here takes up to about 23 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 const SEEDS = [1, 7, 42, 1234, 99991];
 
@@ -178,7 +178,7 @@ describe.each(SEEDS)('seed %i', (seed) => {
       }
     }
     expect(high, where).toBeLessThan(6);
-  }, 60_000);
+  }, 180_000);
 
   it('keeps every channel well clear of the home runway, and its lakes hold water', () => {
     setWorldSeed(seed);
@@ -213,5 +213,5 @@ describe('determinism', () => {
     expect(b).not.toEqual(a);
     // (Three world builds of about 15-16 s each, quiet: 50 s alone, 62 s inside the whole suite. Raised from 60 s under
     // the owner's decision of 2026-11-10, Round W R.)
-  }, 90_000);
+  }, 270_000);
 });

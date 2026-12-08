@@ -282,11 +282,11 @@ describe('load order', () => {
     // The values are followed down to the numbers.
     expect(reference.values.get('aircraft/c172s/geometry.ts')).toContain('C172S_GEOMETRY.propellers[0].blades = 2');
     expect(reference.values.get('aircraft/c172s/index.ts')).toContain('C172S_DEFINITION.aero = function');
-  }, 60_000);
+  }, 180_000);
 
   it('every aircraft file may be the first module loaded', async () => {
     expect(await enterThrough(AIRCRAFT_FILES)).toEqual([]);
-  }, 180_000);
+  }, 540_000);
 
   it('every component module may be the first module loaded', async () => {
     const { loadable, broken } = await baseline();
@@ -294,14 +294,14 @@ describe('load order', () => {
     // The flight model side has no excuse: it runs without a page.
     for (const file of ENTRY_MODULES.filter((entry) => /^(physics|core|sim\/(?!Simulator))/.test(entry))) expect(loadable, file).toContain(file);
     expect(await enterThrough(loadable)).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 
   it('the aircraft files first and then the components, and the other way round', async () => {
     const { loadable, watched, reference } = await baseline();
     expect(departures(await evaluate([...AIRCRAFT_FILES, ...loadable], watched), reference)).toEqual([]);
     expect(departures(await evaluate([...loadable, ...AIRCRAFT_FILES], watched), reference)).toEqual([]);
     expect(departures(await evaluate([...loadable].reverse(), [...watched].reverse()), reference)).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('by-reference imports', () => {

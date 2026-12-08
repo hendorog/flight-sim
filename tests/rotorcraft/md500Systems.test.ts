@@ -48,7 +48,7 @@ describe('MD 500E reset, presets and spawns', () => {
     rows.push({ id: 'hover', throttle: sim.controls.throttle, n2: sim.state.rotorcraft!.turboshaft!.n2Pct });
     expect(sim.controls.throttle).toBe(1); expect(sim.state.rotorcraft!.turboshaft!.grip).toBe('fullOpen');
     report.spawns = rows;
-  }, 60_000);
+  }, 180_000);
 
   it('on the ground: the 4.7 deg nose-up attitude with full fuel (RFM Fig 1-1 note 1) and the cyclic at its rigging neutral (RFM 4-12)', () => {
     const r = rig(2102, { onGround: true, running: false });
@@ -100,7 +100,7 @@ describe('MD 500E start, idle and shutdown (RFM 4-15..4-17, 4-26)', () => {
     expect(xmsn).toBeGreaterThan(0); expect(xmsn).toBeLessThanOrEqual(30);
     // ENG OUT on below 55 % N1 and out above it (the bus is above 18 V there; it sags below while cranking).
     expect(lightBelow55).toBe(true); expect(lightAbove55).toBe(false);
-  }, 60_000);
+  }, 180_000);
 
   it('ground idle: N2 55-70 % (below the 75-88 % avoid band; ESTIMATE / P)', () => {
     const r = rig(2250, { onGround: true });
@@ -111,7 +111,7 @@ describe('MD 500E start, idle and shutdown (RFM 4-15..4-17, 4-26)', () => {
     expect(g.n2).toBeGreaterThanOrEqual(55); expect(g.n2).toBeLessThanOrEqual(70);
     expect(g.n2).toBeLessThan(MD500_N2_PCT.avoid[0]);
     expect(g.split).toBe(false);
-  }, 30_000);
+  }, 90_000);
 
   it('snap deceleration (RFM 4-19, 4-28): 103 % N2, collective down, GEN off, grip snapped to idle: N1 passes 65 % no sooner than 2.0 s, no flame-out', () => {
     const r = rig(2250, { onGround: true }), s = r.fm.state;
@@ -139,7 +139,7 @@ describe('MD 500E start, idle and shutdown (RFM 4-15..4-17, 4-26)', () => {
       report[`shutdown ${from}`] = { split, lightAt55 };
       expect(split).toBeGreaterThanOrEqual(0); expect(split).toBeLessThanOrEqual(2);
       expect(lag).toBe(true); expect(lightAt55).toBe(true);
-    }, 30_000);
+    }, 90_000);
   }
 });
 
@@ -160,7 +160,7 @@ describe('MD 500E N2 governor (RFM 4-18, 4-22; plan 6.6)', () => {
     report.beepRange = { high, low };
     expect(high).toBeGreaterThanOrEqual(MD500_N2_PCT.beepHighMin); expect(high).toBeLessThanOrEqual(105);
     expect(low).toBeLessThanOrEqual(MD500_N2_PCT.beepLowMax);
-  }, 30_000);
+  }, 90_000);
 
   it('steady: 103.0 % set at flat pitch, then 87 psi held in a climb: N2 103.5-104.0 % (RFM 4-22, P)', () => {
     const g = rig(2600, { onGround: true });
@@ -174,7 +174,7 @@ describe('MD 500E N2 governor (RFM 4-18, 4-22; plan 6.6)', () => {
     expect(flat.n2).toBeCloseTo(103, 1);
     expect(Math.abs(climb.psi - 87)).toBeLessThan(1);
     expect(climb.n2).toBeGreaterThanOrEqual(103.5); expect(climb.n2).toBeLessThanOrEqual(104.0);
-  }, 60_000);
+  }, 180_000);
 
   for (const ramp of [2, 1]) {
     it(`transient: hover to about 87 psi in ${ramp} s: N2 min >= ${ramp === 2 ? 100.5 : 98.5} %, no ENG OUT; back within 0.5 % of its steady value in 3 s; then a 1 s dump to flat pitch peaks N2 at most 106 % (ESTIMATE; Fig 2-2)`, () => {
@@ -198,7 +198,7 @@ describe('MD 500E N2 governor (RFM 4-18, 4-22; plan 6.6)', () => {
       expect(engOut).toBe(false);
       expect(back / step - ramp).toBeLessThanOrEqual(3);
       expect(peak).toBeLessThanOrEqual(106);
-    }, 60_000);
+    }, 180_000);
   }
 });
 
@@ -223,7 +223,7 @@ describe('MD 500E freewheel and autorotation (RFM 4-17, 4-25, 4-26)', () => {
     expect(maxN2).toBeLessThan(108);
     expect(g.split).toBe(true);
     expect(g.psi).toBeLessThan(1);
-  }, 60_000);
+  }, 180_000);
 
   it('needles: split by more than 5 % in autorotation with the grip at idle; within 0.5 % in powered flight (RFM 4-17, 4-26, P)', () => {
     const a = rig(2250, { kt: 60, height: 3000 }), fly = pilot(a, 60);
@@ -236,7 +236,7 @@ describe('MD 500E freewheel and autorotation (RFM 4-17, 4-25, 4-26)', () => {
     report.needles = { idle, powered };
     expect(idle.nr - idle.n2).toBeGreaterThan(5);
     expect(Math.abs(powered.nr - powered.n2)).toBeLessThanOrEqual(0.5);
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('MD 500E engine failure (RFM 3-3; rotor energy, docs/md500-flight-model.md)', () => {
@@ -304,7 +304,7 @@ describe('MD 500E skid gear touchdowns (pilot review 2026-10-17)', () => {
       expect(sink).toBeGreaterThanOrEqual(minSink);
       expect(s.crashed, s.crashReason).toBe(false);
       expect(maxCompression).toBeLessThan(d.skids.oleo!.maxStroke);
-    }, 60_000);
+    }, 180_000);
   }
   it('power-off run-on at 30 kt, 3000 lb, about 1 m/s at contact: no crash, stopped on the skids within 10 s (RFM 4-25 technique)', () => {
     const r = rig(3000, { kt: 30, height: d.skids.z + 6 * FT }), s = r.fm.state, fly = pilot(r, 30);
@@ -322,7 +322,7 @@ describe('MD 500E skid gear touchdowns (pilot review 2026-10-17)', () => {
     expect(sink).toBeGreaterThan(0.6);
     expect(s.crashed, s.crashReason).toBe(false);
     expect(stopped).toBeLessThan(10);
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('MD 500E warnings and resume', () => {
@@ -344,7 +344,7 @@ describe('MD 500E warnings and resume', () => {
     report.warnings = { relit, reignAfterReset: t.reignitionLight };
     expect(relit.lit).toBe(true); expect(relit.light).toBe(false); expect(relit.reign).toBe(true);
     expect(t.reignitionLight).toBe(false);
-  }, 30_000);
+  }, 90_000);
 
   it('low rotor in flight: full collective with the grip at idle from a 3000 lb hover: ENG OUT light and horn stay on however low Nr falls while airborne (RFM 3-3, P / AGENT)', () => {
     const r = rig(3000, { height: 1500 }), s = r.fm.state, t = s.rotorcraft!.turboshaft!;
@@ -362,7 +362,7 @@ describe('MD 500E warnings and resume', () => {
     // The case the review reproduced: below 70 % Nr (334 rpm) with N1 well above 55 %.
     expect(minRpm).toBeLessThan(0.7 * d.referenceRpm); expect(minN1).toBeGreaterThan(55);
     expect(offWhileLow).toBe(0);
-  }, 30_000);
+  }, 90_000);
 
   it('low rotor on the ground: grip to ground idle from 103 %: the ENG OUT light and horn go out as Nr runs down to idle (RFM 4-16, P)', () => {
     const r = rig(2250, { onGround: true }), s = r.fm.state, t = s.rotorcraft!.turboshaft!;
@@ -374,7 +374,7 @@ describe('MD 500E warnings and resume', () => {
     expect(s.onGround).toBe(true);
     expect(g.nr).toBeLessThan(70);
     expect(t.engineOutLight).toBe(false); expect(t.engineOutHorn).toBe(false);
-  }, 30_000);
+  }, 90_000);
 
   it('resume: a mid-hover snapshot through JSON restores with no Nr or N1 step above 0.2 % and the five-blade pose accepted (AGENT)', () => {
     const w = calmWeather();
@@ -404,7 +404,7 @@ describe('MD 500E warnings and resume', () => {
     expect(parseSnapshot(JSON.stringify(bad))).toBeNull();
     const badReverse = JSON.parse(JSON.stringify(snap)); badReverse.controls.reverse = 2;
     expect(parseSnapshot(JSON.stringify(badReverse))).toBeNull();
-  }, 30_000);
+  }, 90_000);
 
   it('resume mid collective transient: the governor rate term is persisted, the restored torque follows the original within 0.01 psi over 1 s (AGENT)', () => {
     const w = calmWeather();
@@ -435,6 +435,6 @@ describe('MD 500E warnings and resume', () => {
     // A non-finite or negative governor memory is rejected.
     const bad = JSON.parse(JSON.stringify(snap)); bad.systems.rotorcraft.turboshaft.n2Last = -1;
     expect(parseSnapshot(JSON.stringify(bad))).toBeNull();
-  }, 30_000);
+  }, 90_000);
 });
 

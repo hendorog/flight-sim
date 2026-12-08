@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { availableParallelism } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -79,5 +80,17 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
     rollupOptions: { input: { main: resolve(import.meta.dirname, 'index.html'), ...devPages } },
   },
-  test: { include: ['tests/**/*.test.ts', 'src/**/*.test.ts'], exclude: ['**/node_modules/**', ...slowTests], environment: 'node' },
+  test: {
+    include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
+    exclude: ['**/node_modules/**', ...slowTests],
+    environment: 'node',
+    // Test files run at once: three eighths of the machine's threads, 12 at most. With one per thread (vitest's
+    // default: 32 here) the files that build seeded worlds slow each other three to four times over and ran past
+    // their time limits; 12 finish the suite in the same wall time (it is as long as its longest file) on two thirds
+    // of the CPU time. Measured 2026-12-08: 54 tests failed at 32, 9 at 12.
+    maxWorkers: Math.max(1, Math.min(12, Math.ceil((availableParallelism() * 3) / 8))),
+    // (The 5 s and 10 s defaults were overrun by a few seconds under the suite's own load.)
+    testTimeout: 20_000,
+    hookTimeout: 60_000,
+  },
 });

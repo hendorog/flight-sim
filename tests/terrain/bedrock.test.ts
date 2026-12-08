@@ -12,7 +12,7 @@ import { steepnessOf } from '../../src/world/terrain/streams';
 import type { FlowHit } from '../../src/world/terrain/hydrology';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run its slowest test here takes up to about 22 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 afterAll(() => {
   setWorldSeed(0);

@@ -23,7 +23,7 @@ import { riverCrossings, villageSites } from '../../src/world/terrain/roads';
 import { townSite } from '../../src/world/terrain/townMask';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run its slowest test here takes up to about 25 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 
 const CLEAR = BOARD_RULES.scenicFieldClearM;
 

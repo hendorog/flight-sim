@@ -9,7 +9,7 @@ import { hydrology, terrainHeight } from '../../src/world/terrain/heightfield';
 import { createDamSpillwayRigs, createRiverNetworkGeometries, type WaterUniforms } from '../../src/world/terrain/water';
 import { setWorldSeed } from '../../src/world/worldSeed';
 
-vi.setConfig({ testTimeout: 90_000 });
+vi.setConfig({ testTimeout: 270_000 });
 
 function makeWeather(overrides: Partial<WeatherSettings> = {}): WeatherSettings {
   return {

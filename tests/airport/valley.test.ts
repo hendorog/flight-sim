@@ -157,5 +157,5 @@ describe('valley scenery on the real terrain', () => {
     } finally {
       setWorldSeed(0);
     }
-  }, 60_000);
+  }, 180_000);
 });

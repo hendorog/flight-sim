@@ -7,7 +7,7 @@ import { setWorldSeed } from '../../src/world/worldSeed';
 import { createTerrainMaterial, type TerrainUniforms } from '../../src/world/terrain/terrainMaterial';
 import type { TerrainTextures } from '../../src/world/terrain/textures';
 // (Under a full parallel suite run its slowest test here takes up to about 14 s, over the 5 s default: round T repairs.)
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 90_000 });
 
 /** A hillside patch on seed 1 with rills over its borders, and its east and north neighbours. */
 const SEED = 1;
@@ -63,7 +63,7 @@ describe('rills', () => {
     const wider = buildRillPatch(A, 1, 23);
     expect(same(wide.texels, a.texels)).toBe(true);
     expect(same(wider.texels, a.texels)).toBe(true);
-  }, 60000);
+  }, 180_000);
 
   it('is deterministic: the same after other patches and another seed', () => {
     setWorldSeed(42);
@@ -71,7 +71,7 @@ describe('rills', () => {
     setWorldSeed(SEED);
     const again = buildRillPatch(A);
     expect(same(again.texels, a.texels)).toBe(true);
-  }, 60000);
+  }, 180_000);
 });
 
 describe('rills at seed 0', () => {

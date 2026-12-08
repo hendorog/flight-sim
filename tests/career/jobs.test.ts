@@ -28,7 +28,7 @@ import { setEra } from '../../src/world/era/eraState';
 import '../../src/world/terrain/heightfield';
 import { setWorldSeed } from '../../src/world/worldSeed';
 // (Under a full parallel suite run the boards built in a beforeAll here took over the 10 s hook default: round T repairs.)
-vi.setConfig({ hookTimeout: 60_000 });
+vi.setConfig({ hookTimeout: 180_000 });
 
 // node:fs without the node type package (tests are type-checked with the DOM library only), as tests/golden has it.
 const fs = (await import(/* @vite-ignore */ 'node:fs' as string)) as {
@@ -385,5 +385,5 @@ describe('the golden boards', () => {
     }
     const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as typeof fresh;
     expect(JSON.parse(JSON.stringify(fresh))).toEqual(golden);
-  }, 60_000);
+  }, 180_000);
 });

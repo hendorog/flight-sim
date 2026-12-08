@@ -36,7 +36,7 @@ beforeAll(() => {
     lists[seed] = helicopterSites(airfields());
   }
   setWorldSeed(0);
-}, 120_000);
+}, 360_000);
 afterAll(() => {
   setStartField(null);
   setGpsTarget(null);
@@ -124,7 +124,7 @@ describe.each(SEEDS)('the sites at seed %i', (seed) => {
     } finally {
       setWorldSeed(0);
     }
-  }, 120_000);
+  }, 360_000);
 
   it('have stable unique ids and names, and come back the same', () => {
     setWorldSeed(seed);
@@ -138,7 +138,7 @@ describe.each(SEEDS)('the sites at seed %i', (seed) => {
     } finally {
       setWorldSeed(0);
     }
-  }, 120_000);
+  }, 360_000);
 });
 
 describe('the site list', () => {
