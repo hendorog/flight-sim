@@ -224,7 +224,9 @@ export class SkySystem implements Subsystem {
     // clouds module's local shadow map).
     _shadowColor.copy(moonLeads ? _moonColor : sky.sunColor).multiplyScalar(clouds.deckDirect);
     // Moonlight casts faint shadows that matter only near the camera: the nearest cascades only.
-    this.shadows.update(ctx.camera, keyDir, _shadowColor, moonLeads ? MOON_SHADOW_CASCADES : Infinity);
+    const eye = ctx.camera.position;
+    const eyeHeight = Math.max(eye.y - ctx.env.groundElevation(-eye.z, eye.x), 0);
+    this.shadows.update(ctx.camera, keyDir, _shadowColor, moonLeads ? MOON_SHADOW_CASCADES : Infinity, eyeHeight);
 
     // Ground below the horizon (and in the environment map): Lambertian ground lit by sun, moon and sky,
     // with the mean direct transmission of the cloud layer.

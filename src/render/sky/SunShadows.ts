@@ -20,16 +20,37 @@ interface CascadeConfig {
   mapSize: number;
   /** Re-render cascade i every updatePeriod[i] frames; far cascades change slowly. */
   updatePeriod: number[];
+  /** The cascade that carries the shadows on the ground below: it reaches further the higher the camera is. */
+  ground?: number;
+}
+
+/**
+ * Reach of the ground cascade, camera heights. From the air nothing on the ground is near, and a fixed 300 m ended in
+ * the middle of the picture: the trees' shadows sharpened and darkened as its edge swept over them ahead of the
+ * aircraft. (The map covers the ground out to about twice this along the view.)
+ */
+const GROUND_REACH = 2.2;
+/** It grows in steps of this ratio, so its texel grid holds still over the ground in a climb or descent. */
+const GROUND_STEP = 1.25;
+
+/** Far distance of cascade i, m, with the camera `height` m above the ground. */
+export function cascadeReach({ splits, ground }: Pick<CascadeConfig, 'splits' | 'ground'>, i: number, height: number): number {
+  if (i !== ground) return splits[i];
+  const steps = Math.max(0, Math.ceil(Math.log((GROUND_REACH * height) / splits[i]) / Math.log(GROUND_STEP)));
+  return Math.min(splits[i] * GROUND_STEP ** steps, Math.max(splits[i], splits[i + 1] / 2));
 }
 
 const CASCADES: Record<QualityLevel, CascadeConfig> = {
   low: { splits: [20, 600], mapSize: 1024, updatePeriod: [1, 2] },
-  medium: { splits: [8, 80, 1500], mapSize: 2048, updatePeriod: [1, 1, 2] },
+  medium: { splits: [8, 80, 1500], mapSize: 2048, updatePeriod: [1, 1, 2], ground: 1 },
   // The last cascade of high and ultra reaches far enough for ridges to shade valleys at low sun as seen
   // from altitude; it re-renders every 4th frame (its texels are 10-25 m, so the lag is invisible).
-  high: { splits: [6, 40, 300, 2500, 12000], mapSize: 2048, updatePeriod: [1, 1, 1, 2, 4] },
-  ultra: { splits: [5, 30, 180, 1200, 6000, 25000], mapSize: 2048, updatePeriod: [1, 1, 1, 1, 2, 4] },
+  high: { splits: [6, 40, 300, 2500, 12000], mapSize: 2048, updatePeriod: [1, 1, 1, 2, 4], ground: 2 },
+  ultra: { splits: [5, 30, 180, 1200, 6000, 25000], mapSize: 2048, updatePeriod: [1, 1, 1, 1, 2, 4], ground: 2 },
 };
+
+/** Width of each cascade's map at a quality level, texels. */
+export const shadowMapSize = (q: QualityLevel): number => CASCADES[q].mapSize;
 
 /** Fraction of a cascade's map (from its edge) over which it fades into the next cascade. */
 const CASCADE_BLEND = 0.05;
@@ -186,9 +207,9 @@ export class SunShadows {
    * the camera. Shadow maps re-render only when the light is bright enough to matter. Only the first
    * `cascades` cascades cast shadows (moonlight: faint shadows matter only close by); the others keep
    * their maps but are switched off through their shadow intensity (a uniform, so no recompile) and are
-   * not re-rendered.
+   * not re-rendered. `height`: the camera's, above the ground, m.
    */
-  update(camera: THREE.PerspectiveCamera, lightDir: THREE.Vector3, color: THREE.Color, cascades = Infinity): void {
+  update(camera: THREE.PerspectiveCamera, lightDir: THREE.Vector3, color: THREE.Color, cascades = Infinity, height = 0): void {
     const lit = color.r + color.g + color.b > 1e-7;
     // Colour only: hiding the light would change the light count and recompile every material.
     this.lights[0].color.copy(color);
@@ -204,10 +225,10 @@ export class SunShadows {
     _x.crossVectors(_up, lightDir).normalize();
     _y.crossVectors(lightDir, _x);
 
-    const { splits, mapSize, updatePeriod } = this.config;
+    const { mapSize, updatePeriod } = this.config;
     let near = camera.near;
     this.lights.forEach((light, i) => {
-      const far = splits[i];
+      const far = cascadeReach(this.config, i, height);
       const sliceNear = near;
       near = far;
       const active = i < cascades;

@@ -20,10 +20,11 @@
 import * as THREE from 'three';
 import type { QualityLevel, SimContext } from '../../../core/context';
 import type { WorkerPool } from '../workerPool';
+import { shadowMapSize } from '../../../render/sky/SunShadows';
 import { createFoliageAtlas } from './foliageTexture';
 import { bakeImpostors, type ImpostorAtlas } from './impostors';
 import { BUCKETS, SPECIES_COUNT, TREE_STRIDE, type TreeCellData } from './placement';
-import { createImpostorDepthMaterial, createImpostorMaterial, createNearTreeMaterial, createShadowProxyMaterials, type TreeUniforms } from './treeMaterials';
+import { DITHER_OFFSETS, DITHER_PERIOD, createImpostorDepthMaterial, createImpostorMaterial, createNearTreeMaterial, createShadowProxyMaterials, type TreeUniforms } from './treeMaterials';
 import { createShadowProxies, createTreeGeometries } from './treeModels';
 import { HedgeWalls } from './hedges';
 
@@ -83,8 +84,12 @@ const FAR_REBUILD = 150;
 const FAR_REBUILD_INTERVAL_MS = 200;
 /** Most impostor instances written per frame: 192 KB of buffer upload. */
 const FAR_UPLOAD_BUDGET = 8192;
-/** Impostor list capacity, as a multiple of the budget (the budget fit is not exact at tiny ranges). */
-const FAR_CAPACITY = 1.1;
+/**
+ * Impostor list capacity, as a multiple of the budget. The ranges fit the budget over unbroken forest; edge and hedgerow
+ * trees come on top and are drawn much further out (OPEN_RANK): on the final approach at the home field the list wants
+ * 2.1 times the budget. A list cut off at its capacity shows as whole cells of trees coming and going.
+ */
+const FAR_CAPACITY = 3;
 
 interface Cell {
   cx: number;
@@ -180,11 +185,13 @@ export class VegetationSystem {
     uDensityRange: { value: 500 },
     uViewPos: { value: new THREE.Vector3() },
     uShadowRange: { value: 100 },
+    uShadowMapSize: { value: 2048 },
     uLodFade: { value: new THREE.Vector2(60, 75) },
     uForestFar: { value: new THREE.Vector2(1125, 1500) },
     uNearOpen: { value: new THREE.Vector2(158, 180) },
     uFrame: { value: 0 },
   };
+  private frame = 0;
   private foliage!: THREE.Texture;
   private geometries: THREE.BufferGeometry[] = [];
   private proxyGeometries: THREE.BufferGeometry[] = [];
@@ -247,7 +254,7 @@ export class VegetationSystem {
     this.geometries = createTreeGeometries();
     this.atlas = bakeImpostors(ctx.renderer, this.geometries, this.foliage);
 
-    const impMat = createImpostorMaterial(this.atlas.albedo, this.atlas.normal, this.uniforms);
+    const impMat = createImpostorMaterial(this.atlas.albedo, this.atlas.normal, this.uniforms, this.geometries);
     // The impostor billboards turn to face the light in the shadow pass: both sides.
     impMat.shadowSide = THREE.DoubleSide;
     const impDepth = createImpostorDepthMaterial(this.atlas.albedo, this.uniforms);
@@ -312,6 +319,7 @@ export class VegetationSystem {
         m.needsUpdate = true;
       }
     }
+    this.uniforms.uShadowMapSize.value = shadowMapSize(q);
     const spacingChanged = p.spacing !== this.preset.spacing;
     this.preset = p;
     this.applyRanges();
@@ -330,7 +338,8 @@ export class VegetationSystem {
 
   update(dt: number, ctx: SimContext): void {
     this.uniforms.uTime.value += dt;
-    this.uniforms.uFrame.value = (this.uniforms.uFrame.value + 1) % 64;
+    this.frame = (this.frame + 1) % DITHER_PERIOD;
+    this.uniforms.uFrame.value = DITHER_OFFSETS[this.frame];
     this.uniforms.uViewPos.value.copy(ctx.camera.position);
     const cam = ctx.camera.position;
     this.streamCells(cam);

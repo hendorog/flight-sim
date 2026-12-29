@@ -1,8 +1,9 @@
 // Hemi-octahedral impostors (after Ryan Brucks' octahedral impostors, restricted to the upper hemisphere):
 // each species is rendered once at start-up from IMPOSTOR_GRID^2 directions spread evenly over the
-// hemisphere, into an albedo atlas and an object-space normal atlas. At run time a camera-facing quad
-// shows the frames around the actual view direction (dither-blended), and the normal atlas lets
-// the standard lighting shade the impostor like the mesh it replaces.
+// hemisphere, into an albedo atlas and an atlas of object-space normals and depth (alpha: distance in front of the
+// plane through the tree's centre facing the frame's direction). At run time each pixel's view ray is followed into
+// the three frames around the view direction, displaced by their depth, so the frames agree on where a branch or a
+// crown is, the tree turns as the mesh would, and the pixel gets its true depth (treeMaterials.ts IMPOSTOR_*).
 //
 // Atlas: IMPOSTOR_COLS x IMPOSTOR_ROWS species quadrants (species s at column s % IMPOSTOR_COLS, row
 // floor(s / IMPOSTOR_COLS)) of IMPOSTOR_GRID x IMPOSTOR_GRID frames of IMPOSTOR_FRAME pixels.
@@ -31,6 +32,10 @@ vec2 hemiOctEncode(vec3 v) {
   v /= (abs(v.x) + abs(v.y) + abs(v.z));
   return vec2(v.x + v.z, v.x - v.z);
 }
+vec3 hemiOctDecode(vec2 e) {
+  vec2 t = vec2(e.x + e.y, e.x - e.y) * 0.5;
+  return normalize(vec3(t.x, 1.0 - abs(t.x) - abs(t.y), t.y));
+}
 `;
 
 function hemiOctDecode(ex: number, ey: number): THREE.Vector3 {
@@ -39,15 +44,22 @@ function hemiOctDecode(ex: number, ey: number): THREE.Vector3 {
   return new THREE.Vector3(tx, 1 - Math.abs(tx) - Math.abs(tz), tz).normalize();
 }
 
+/** Bake camera's distance from the tree's centre (tree heights). */
+const CAMERA_DISTANCE = 2;
+
 const BAKE_VERT = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vCol;
+varying float vDepth;
 void main() {
   vUv = uv;
   vN = normal;
   vCol = color;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  // The camera stands CAMERA_DISTANCE from the centre: height in front of the centre plane over the bounding radius.
+  vDepth = (mv.z + ${CAMERA_DISTANCE.toFixed(1)}) / ${TREE_BOUND_RADIUS.toFixed(3)};
+  gl_Position = projectionMatrix * mv;
 }
 `;
 
@@ -57,11 +69,12 @@ uniform int uMode;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vCol;
+varying float vDepth;
 void main() {
   vec4 t = texture2D(map, vUv);
   if (t.a < 0.5) discard;
   if (uMode == 0) gl_FragColor = vec4(pow(t.rgb * vCol, vec3(1.0 / 2.2)), 1.0);
-  else gl_FragColor = vec4(normalize(vN) * 0.5 + 0.5, 1.0);
+  else gl_FragColor = vec4(normalize(vN) * 0.5 + 0.5, clamp(vDepth * 0.5 + 0.5, 0.0, 1.0));
 }
 `;
 
@@ -115,8 +128,8 @@ export function bakeImpostors(renderer: THREE.WebGLRenderer, geometries: THREE.B
   // an invalid normal at the silhouette.)
   const fillMat = new THREE.ShaderMaterial({
     vertexShader: 'void main() { gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
-    fragmentShader: 'uniform vec3 uColor; void main() { gl_FragColor = vec4(uColor, 0.0); }',
-    uniforms: { uColor: { value: new THREE.Vector3() } },
+    fragmentShader: 'uniform vec4 uColor; void main() { gl_FragColor = uColor; }',
+    uniforms: { uColor: { value: new THREE.Vector4() } },
     depthTest: false,
     depthWrite: false,
   });
@@ -130,7 +143,8 @@ export function bakeImpostors(renderer: THREE.WebGLRenderer, geometries: THREE.B
     renderer.setScissorTest(false);
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, false);
-    fillMat.uniforms.uColor.value.set(clear.r, clear.g, clear.b);
+    // Alpha: no coverage (albedo); on the centre plane (depth).
+    fillMat.uniforms.uColor.value.set(clear.r, clear.g, clear.b, mode === 0 ? 0 : 0.5);
     renderer.render(fillScene, camera);
     renderer.setScissorTest(true);
     for (let s = 0; s < Math.min(SPECIES_COUNT, geometries.length); s++) {
@@ -138,7 +152,7 @@ export function bakeImpostors(renderer: THREE.WebGLRenderer, geometries: THREE.B
       for (let j = 0; j < IMPOSTOR_GRID; j++) {
         for (let i = 0; i < IMPOSTOR_GRID; i++) {
           const d = hemiOctDecode(((i + 0.5) / IMPOSTOR_GRID) * 2 - 1, ((j + 0.5) / IMPOSTOR_GRID) * 2 - 1);
-          camera.position.copy(centre).addScaledVector(d, 2);
+          camera.position.copy(centre).addScaledVector(d, CAMERA_DISTANCE);
           camera.up.set(0, 1, 0);
           camera.lookAt(centre);
           camera.updateMatrixWorld();

@@ -32,6 +32,7 @@ const makeUniforms = (fade: THREE.Vector4): TreeUniforms => ({
   uDensityRange: { value: 1e6 },
   uViewPos: { value: new THREE.Vector3() },
   uShadowRange: { value: 1e6 },
+  uShadowMapSize: { value: 2048 },
   // LOD 0 everywhere, or (lod=1) the reduced meshes everywhere.
   uLodFade: { value: lod ? new THREE.Vector2(0, 1e-3) : new THREE.Vector2(1e6, 2e6) },
   uForestFar: { value: new THREE.Vector2(fade.z, fade.w) },
