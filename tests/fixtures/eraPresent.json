@@ -1,7 +1,7 @@
 {
   "shaders": {
     "river": "{\"vertex\":\"888bdc6c90c882d53103ea23ec4a1f05a787d46de169d7c6a1dbc13b24331a0d\",\"fragment\":\"8996cf5cefa80f3eec7679feac33dfed45726fd4111c001878110a43caf6105b\",\"defines\":\"[[\\\"RIVER\\\",\\\"\\\"]]\",\"uniforms\":\"tNoise,uHazeColor,uSkyColor,uTime\",\"cacheKey\":\"river-v4\"}",
-    "terrain": "{\"vertex\":\"6f8a385f6e9727a4ff745a9de1c0ca828e80430a0127f931f2efea00895db342\",\"fragment\":\"5da24b8dd9f4ad5b16d90d0d05f4267d931c9a103bcabf581b3cde50560c97ec\",\"defines\":\"[[\\\"TERRAIN_DEBUG\\\",0],[\\\"TERRAIN_DETAIL\\\",1]]\",\"uniforms\":\"tDetailA,tDetailN,tNoise,tRoadCell,tRoadList,tRoadSeg,uCanopyKeep,uFence,uField,uFieldDims,uForestFade,uLayerMean,uLayerRough,uLodCenter,uMorph,uRoadGrid,uRunway,uRunwayDims,uSkirt,uTile,uTown,uViewPos,uVillage\",\"cacheKey\":\"terrain-v5-1-0\"}",
+    "terrain": "{\"vertex\":\"6f8a385f6e9727a4ff745a9de1c0ca828e80430a0127f931f2efea00895db342\",\"fragment\":\"d5344373185abc2a725de83a6be8ab4a123f9deb1ccdb5b5a06fa25a99d0903e\",\"defines\":\"[[\\\"TERRAIN_DEBUG\\\",0],[\\\"TERRAIN_DETAIL\\\",1]]\",\"uniforms\":\"tDetailA,tDetailN,tNoise,tRoadCell,tRoadList,tRoadSeg,uCanopyKeep,uFence,uField,uFieldDims,uForestFade,uLayerMean,uLayerRough,uLodCenter,uMorph,uRoadGrid,uRunway,uRunwayDims,uSkirt,uTile,uTown,uViewPos,uVillage\",\"cacheKey\":\"terrain-v5-1-0\"}",
     "terrainDepth": "{\"vertex\":\"438cd43b3d44a26f588e318bfdf214961c121aab5787813477721ec2c6273c97\",\"fragment\":\"0c4ec80cc2a5bcfb37e653fae3d4dbda6ebd5ce45d901b42f5103799e4c63267\",\"defines\":\"[]\",\"uniforms\":\"tDetailA,tDetailN,tNoise,tRoadCell,tRoadList,tRoadSeg,uCanopyKeep,uFence,uField,uFieldDims,uForestFade,uLayerMean,uLayerRough,uLodCenter,uMorph,uRoadGrid,uRunway,uRunwayDims,uSkirt,uTile,uTown,uViewPos,uVillage\",\"cacheKey\":\"terrain-depth-v4\"}",
     "water": "{\"vertex\":\"888bdc6c90c882d53103ea23ec4a1f05a787d46de169d7c6a1dbc13b24331a0d\",\"fragment\":\"8996cf5cefa80f3eec7679feac33dfed45726fd4111c001878110a43caf6105b\",\"defines\":\"[[\\\"STANDARD\\\",\\\"\\\"]]\",\"uniforms\":\"tNoise,uHazeColor,uSkyColor,uTime\",\"cacheKey\":\"water-v4\"}"
   },
@@ -29,11 +29,11 @@
   "trees": {
     "airport": "90d24db697497ddcd9fc225a7032919a19bf9f68d5cb1530a1f1547e4ae1b9b6",
     "airport-sw": "9822ae62cdce5489ac1d42a05dbd024ab1a29a96545d640d175cfcf3d500f142",
-    "far-e": "89565835937536b8eaf0667a6cf5bad324ecb7044f062c2411855a7a5db762de",
-    "far-w": "0a6e43300ee135398caaa862ac2af26120d8d4d7af3fbbe40fd62a519a1a6458",
+    "far-e": "ce615e1e931fcee18f7983f0a5d707badf4e19f66d5e4a6cd0f1755f11a68387",
+    "far-w": "dd7f8c48afc7a94e86570875ca1ddeb18e8d54f2a5849c9c983a87babdccea97",
     "ne": "3429a57c2a42bdf479b0a68c3dec07082fdf1086f92c972111a6f9fc44f94c12",
-    "nw": "2c382f002adf93f99f82ef59c979d3ac41043b50344fbb1de8ae4c9d32b421c4",
-    "river": "ce55b338c62b72c59ab3a0bbabb6fa76138cf400de4d6dabb35ea93371932a89",
+    "nw": "a791c0a2607ec46abd2bafb732895fdddd837b3a9aa6d29f5435bc0d59812626",
+    "river": "820fa0824f6d14b801e1a3bf87e2dcd004f20d5ad4d3977ee91085d972e498cf",
     "town": "eb3eb2861eca72dd807139f05974500624cfe64d47127e46c444a9ad4ae8386b"
   }
 }

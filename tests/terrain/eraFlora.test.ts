@@ -280,7 +280,7 @@ describe('Cretaceous flora', () => {
   it('gives the palm its crown sway in the near material, and the era its own program key', () => {
     const shader = patchNear();
     expect(shader.defines.TREE_PALM).toBe(3);
-    expect(shader.key).toBe('tree-near-v11-0-cretaceous');
+    expect(shader.key).toBe('tree-near-v13-0-cretaceous');
     expect(shader.vertex).toContain('#ifdef TREE_PALM');
   });
 });
@@ -293,7 +293,7 @@ describe('present-day trees (era code off)', () => {
     expect(cards.length).toBe(SPECIES_COUNT);
     const shader = patchNear();
     expect(shader.defines).toEqual({ TREE_LOD: 0 });
-    expect(shader.key).toBe('tree-near-v11-0');
+    expect(shader.key).toBe('tree-near-v13-0');
     expect(shader.vertex).not.toContain('TREE_PALM');
   });
 
@@ -302,18 +302,19 @@ describe('present-day trees (era code off)', () => {
     // Geometry: every attribute and index buffer of each species (userData, which gained a card count, is
     // left out). Materials: type, defines, program cache key, patched vertex and fragment text and the
     // uniforms the patch adds (textures by kind, not uuid). Taken at commit 2cdce84, materials retaken after
-    // render/vegetation (fixed tree ranges, open trees) changed the tree shaders, all retaken for the eight species; a three.js upgrade that
+    // render/vegetation (fixed tree ranges, open trees) changed the tree shaders, all retaken for the eight species, materials
+    // again for the depth-true impostors and their steady shadows (render/view-stability); a three.js upgrade that
     // changes ShaderLib moves the material hashes, which then need retaking on a pre-Deep-Time checkout.
     expect(presentTreeHashes()).toEqual({
       lod0: '88609afb',
       lod1: '389b49d7',
       proxies: 'e0e23bb7',
-      near0: '3d038ef1',
-      near1: 'a6f49df9',
+      near0: 'e312de97',
+      near1: '68714117',
       proxyMain: '37d4d04c',
-      proxyDepth: '5bd51482',
-      impostor: 'a6ac0d02',
-      impostorDepth: '12d61c45',
+      proxyDepth: '7d92d6cd',
+      impostor: 'ff7c1d9f',
+      impostorDepth: '74b1466d',
     });
   });
 });
@@ -368,6 +369,9 @@ function geometryHash(geos: THREE.BufferGeometry[]): string {
   return f.hex();
 }
 
+/** A renderer without EXT_conservative_depth (the impostors ask for it). */
+const RENDERER = { getContext: () => ({ getExtension: () => null }) };
+
 const LIB: Record<string, string> = { MeshStandardMaterial: 'standard', MeshDepthMaterial: 'depth', MeshBasicMaterial: 'basic' };
 
 function uniformsText(u: Record<string, { value: unknown }>): string {
@@ -378,7 +382,7 @@ function uniformsText(u: Record<string, { value: unknown }>): string {
 function materialHash(mat: THREE.Material): string {
   const src = THREE.ShaderLib[LIB[mat.type]];
   const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: src.vertexShader, fragmentShader: src.fragmentShader };
-  (mat.onBeforeCompile as unknown as (s: typeof shader, r: unknown) => void)(shader, null);
+  (mat.onBeforeCompile as unknown as (s: typeof shader, r: unknown) => void)(shader, RENDERER);
   const m = mat as THREE.Material & { defines?: Record<string, unknown> };
   return new Fnv().text(mat.type).text(JSON.stringify(m.defines ?? {})).text(mat.customProgramCacheKey()).text(shader.vertexShader).text(shader.fragmentShader).text(uniformsText(shader.uniforms)).hex();
 }
