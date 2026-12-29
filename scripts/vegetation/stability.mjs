@@ -27,8 +27,6 @@ const VARIANTS = {
   // The temporal pass without its history sharpening.
   soft: '() => { const o = post.taa.sharpen; post.taa.sharpen = 0; return () => { post.taa.sharpen = o; }; }',
   nocast: '() => { const m = []; v.root.traverse((o) => { if (/impostors/.test(o.name)) m.push(o); }); m.forEach((o) => { o.castShadow = false; }); return () => m.forEach((o) => { o.castShadow = true; }); }',
-  X_FLAT: '() => { const m = v.materials[0]; m.defines = { ...m.defines, X_FLAT: 1 }; m.needsUpdate = true;  return () => { delete m.defines.X_FLAT; m.needsUpdate = true; }; }',
-  X_DEPTH: '() => { const m = v.materials[0]; m.defines = { ...m.defines, X_DEPTH: 1 }; m.needsUpdate = true;  return () => { delete m.defines.X_DEPTH; m.needsUpdate = true; }; }',
   norecv: '() => { const m = []; v.root.traverse((o) => { if (/impostors/.test(o.name)) m.push(o); }); m.forEach((o) => { o.receiveShadow = false; }); return () => m.forEach((o) => { o.receiveShadow = true; }); }',
   noimp: '() => { const m = []; v.root.traverse((o) => { if (/impostors/.test(o.name)) m.push(o); }); m.forEach((o) => { o.visible = false; }); return () => m.forEach((o) => { o.visible = true; }); }',
   shellfar: '() => { const a = v.applyRanges.bind(v); v.applyRanges = () => { a(); v.forestFade.set(v.preset.dense * 0.63, v.preset.dense * 1.6); }; v.applyRanges(); return () => { delete v.applyRanges; v.applyRanges(); }; }',
