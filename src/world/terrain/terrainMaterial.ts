@@ -26,6 +26,8 @@
 import * as THREE from 'three';
 import { AIRPORT } from '../../core/world';
 import { FENCE_RECT } from '../airport/layout';
+import { SOIL_ALBEDO } from './soils';
+import { FARM_EDGE_GLSL, FIELD_CROPS_FNS, FIELD_CROPS_GLSL, MEADOW_DETAIL_GLSL } from './fieldCrops';
 import { fieldsGlsl } from './fields';
 import { hashGlsl, ROT_GLSL } from './glsl';
 import { worldSeed } from '../worldSeed';
@@ -81,21 +83,92 @@ export interface TerrainUniforms {
   [name: string]: { value: unknown };
 }
 
-/**
- * Linear albedo of bare field soils (ploughed and tilled parcels, and the soil between young maize rows):
- * warm browns to tans, hue 35-47 degrees in sRGB. Blue sky light and the aerial perspective's blue in-scatter
- * pull a distant soil's hue down by 20 degrees or more, so redder browns read grey-mauve from the air.
- */
-export const SOIL_ALBEDO = {
-  moistLoam: [0.09, 0.07, 0.034],
-  loam: [0.135, 0.106, 0.052],
-  drySilt: [0.2, 0.17, 0.1],
-  clay: [0.14, 0.096, 0.048],
-  maizeDark: [0.11, 0.086, 0.043],
-  maizeLight: [0.16, 0.134, 0.075],
-} as const;
+export { SOIL_ALBEDO };
 
 const glslVec = (c: readonly number[]): string => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+/** The crops' colours and marks outside the present day (compiled out there: ERA_FARM is 0; the text is pinned). */
+const ERA_CROP_FNS = /* glsl */ `// Crop appearance for a parcel: base albedo (linear), whether it is bare soil, its row pattern and the
+// width of the machine passes that stripe it. 'pasture' in [0, 1] is the regional share of grassland (more
+// in hilly, higher and wetter country). Early-summer mix: grazed and uncut pasture, hay meadows being mown,
+// green and ripening cereals, maize still showing soil between its rows, some bare and some stubble fields,
+// and rapeseed in pod. Soils are warm browns to tans (hue 20-45 degrees): moist dark loam, mid brown, pale
+// dry silt and a few reddish clays.
+vec3 cropColor(float id, float pasture, out float soil, out float rows, out float passW) {
+  soil = 0.0;
+  rows = 0.0;
+  passW = 0.0;
+  // Per-parcel brightness and a green-yellow / green-blue shift (variety, vigour, fertiliser).
+  float v = 0.76 + 0.48 * fract(id * 17.0);
+  float hue = fract(id * 23.7) - 0.5;
+  vec3 greenShift = vec3(1.0 + 0.3 * hue, 1.0, 1.0 - 0.45 * hue);
+  if (id < pasture) {
+    float k = fract(id * 7.31);
+    passW = 6.0;
+    if (k < 0.35) { passW = 0.0; return vec3(0.046, 0.078, 0.029) * v * greenShift; } // grazed pasture
+    if (k < 0.62) { passW = 0.0; return vec3(0.052, 0.088, 0.030) * v * greenShift; } // uncut meadow
+    rows = 4.0;
+    if (k < 0.85) return vec3(0.080, 0.098, 0.043) * v;                                // freshly mown hay meadow
+    return vec3(0.125, 0.115, 0.060) * v;                                               // hay drying in windrows
+  }
+  id = (id - pasture) / (1.0 - pasture) * 0.7 + 0.3;
+  float sub = fract(id * 41.3);
+  if (id < 0.52) { rows = 1.0; passW = 6.0; return vec3(0.056, 0.094, 0.030) * v * greenShift; } // young cereal
+  if (id < 0.64) { rows = 1.0; passW = 6.0; return mix(vec3(0.20, 0.165, 0.072), vec3(0.15, 0.15, 0.06), sub) * v; } // ripening cereal
+  if (id < 0.76) {
+    // Ploughed / tilled soil.
+    soil = 1.0; rows = 2.0; passW = 4.0;
+    // (Yellow-brown at the source: blue sky light and aerial perspective pull soil toward red-grey, so
+    // loams with too little green read mauve from the air.)
+    vec3 loam = sub < 0.35 ? ${glslVec(SOIL_ALBEDO.moistLoam)} : sub < 0.7 ? ${glslVec(SOIL_ALBEDO.loam)} : sub < 0.9 ? ${glslVec(SOIL_ALBEDO.drySilt)} : ${glslVec(SOIL_ALBEDO.clay)};
+    return loam * (0.85 + 0.3 * fract(id * 17.0));
+  }
+  if (id < 0.86) { rows = 1.0; passW = 7.5; return vec3(0.215, 0.175, 0.098) * v; } // stubble
+  if (id < 0.975) { soil = 1.0; rows = 3.0; passW = 4.5; return mix(${glslVec(SOIL_ALBEDO.maizeDark)}, ${glslVec(SOIL_ALBEDO.maizeLight)}, sub) * v; } // young maize over soil
+  rows = 1.0;
+  passW = 6.0;
+  return vec3(0.125, 0.125, 0.045) * v;                               // rapeseed in pod
+}
+
+`;
+const ERA_CROP_MARKS = /* glsl */ `  // Within-field variation: patches of soil moisture, growth and weeds, sampled in the parcel's own frame
+  // with a per-parcel offset (neighbouring fields differ), plus a gentle gradient across the field. Bare
+  // soil shows it most: wet hollows dark, dry crests pale.
+  vec2 lp = pc.local + pc.id * vec2(5731.0, 2917.0);
+  float patches = (texture(tNoise, lp * (1.0 / 330.0)).r - 0.5) * 1.6 + (texture(tNoise, lp * (1.0 / 91.0)).g - 0.5) * 1.1;
+  crop *= 1.0 + mix(0.16, 0.3, soil) * patches + 0.06 * sD.a;
+  float ga = pc.id * 40.0;
+  crop *= 1.0 + 0.16 * dot(vec2(cos(ga), sin(ga)), pc.local / pc.size - 0.5);
+  // Rows run along the parcel's columns: world direction (east, north) = (-sin a, cos a); three.js xz.
+  vec2 rowDir = vec2(-sin(pc.angle), -cos(pc.angle));
+  vec3 tV = normalize(cameraPosition - tP);
+  float vAlong = dot(tV.xz, rowDir) / max(length(tV.xz), 1e-4);
+  float oblique = 1.0 - 0.6 * clamp(tV.y, 0.0, 1.0);
+  // Headlands: a band along both ends of the field where the machines turned, worked across the rows.
+  float headW = 12.0 + 12.0 * fract(pc.id * 13.1);
+  float head = 1.0 - smoothstep(headW - 1.0, headW + 1.0, min(pc.local.y, pc.size.y - pc.local.y));
+  if (rows > 0.0) {
+    // Directional reflectance of row crops: looking along the rows shows the shaded gaps between them,
+    // across them only the lit tops - so fields of different orientation differ in tone with the view.
+    float along = mix(abs(vAlong), sqrt(max(0.0, 1.0 - vAlong * vAlong)), head);
+    crop *= 1.0 + mix(0.12, 0.2, soil) * (0.5 - along) * oblique;
+    // Machine passes: each pass leaves the crop (or the tilth) leaning or rolled its own way, so alternate
+    // passes look lighter and darker seen along them (like mowing stripes) - the striping of fields seen
+    // from the air, visible for kilometres.
+    float wave = passW > 0.0 ? mix(passWave(pc.local.x / passW), passWave(pc.local.y / passW), head) : 0.0;
+    float dirSign = mix(vAlong, sqrt(max(0.0, 1.0 - vAlong * vAlong)), head);
+    crop *= 1.0 + 0.1 * wave * dirSign * oblique;
+    // Compaction on the headland: denser, darker soil; thinner crop.
+    crop *= 1.0 - 0.1 * head;
+  }
+  // Fine row texture along the columns: tramlines for cereals, furrows for ploughed land, maize rows,
+  // mowing swaths on cut meadows (they fade to their mean coverage with distance).
+  float alongX = mix(pc.local.x, pc.local.y, step(0.5, head));
+  if (rows == 1.0) crop = mix(crop, crop * 0.55 + vec3(0.03, 0.025, 0.015), stripe(alongX / 18.0, 0.028) * 0.85);
+  if (rows == 2.0) crop *= 0.75 + 0.5 * stripe(alongX / 0.8, 0.25);
+  if (rows == 3.0) crop = mix(crop, vec3(0.040, 0.085, 0.026) * (0.9 + 0.2 * sD.a), stripe(alongX / 0.75, 0.22) * 0.9);
+  if (rows == 4.0) crop *= 0.9 + 0.22 * stripe(alongX / 6.0, 0.12);
+`;
 
 // ------------------------------------------------------------------------------------------ eras (Deep Time)
 // The shader is built when the material is created, in the era this thread was set in (src/world/era). Colours
@@ -616,49 +689,7 @@ float stripe(float x, float width) {
   return mix(s, 2.0 * width, smoothstep(0.2, 0.5, fw));
 }
 
-// Crop appearance for a parcel: base albedo (linear), whether it is bare soil, its row pattern and the
-// width of the machine passes that stripe it. 'pasture' in [0, 1] is the regional share of grassland (more
-// in hilly, higher and wetter country). Early-summer mix: grazed and uncut pasture, hay meadows being mown,
-// green and ripening cereals, maize still showing soil between its rows, some bare and some stubble fields,
-// and rapeseed in pod. Soils are warm browns to tans (hue 20-45 degrees): moist dark loam, mid brown, pale
-// dry silt and a few reddish clays.
-vec3 cropColor(float id, float pasture, out float soil, out float rows, out float passW) {
-  soil = 0.0;
-  rows = 0.0;
-  passW = 0.0;
-  // Per-parcel brightness and a green-yellow / green-blue shift (variety, vigour, fertiliser).
-  float v = 0.76 + 0.48 * fract(id * 17.0);
-  float hue = fract(id * 23.7) - 0.5;
-  vec3 greenShift = vec3(1.0 + 0.3 * hue, 1.0, 1.0 - 0.45 * hue);
-  if (id < pasture) {
-    float k = fract(id * 7.31);
-    passW = 6.0;
-    if (k < 0.35) { passW = 0.0; return vec3(0.046, 0.078, 0.029) * v * greenShift; } // grazed pasture
-    if (k < 0.62) { passW = 0.0; return vec3(0.052, 0.088, 0.030) * v * greenShift; } // uncut meadow
-    rows = 4.0;
-    if (k < 0.85) return vec3(0.080, 0.098, 0.043) * v;                                // freshly mown hay meadow
-    return vec3(0.125, 0.115, 0.060) * v;                                               // hay drying in windrows
-  }
-  id = (id - pasture) / (1.0 - pasture) * 0.7 + 0.3;
-  float sub = fract(id * 41.3);
-  if (id < 0.52) { rows = 1.0; passW = 6.0; return vec3(0.056, 0.094, 0.030) * v * greenShift; } // young cereal
-  if (id < 0.64) { rows = 1.0; passW = 6.0; return mix(vec3(0.20, 0.165, 0.072), vec3(0.15, 0.15, 0.06), sub) * v; } // ripening cereal
-  if (id < 0.76) {
-    // Ploughed / tilled soil.
-    soil = 1.0; rows = 2.0; passW = 4.0;
-    // (Yellow-brown at the source: blue sky light and aerial perspective pull soil toward red-grey, so
-    // loams with too little green read mauve from the air.)
-    vec3 loam = sub < 0.35 ? ${glslVec(SOIL_ALBEDO.moistLoam)} : sub < 0.7 ? ${glslVec(SOIL_ALBEDO.loam)} : sub < 0.9 ? ${glslVec(SOIL_ALBEDO.drySilt)} : ${glslVec(SOIL_ALBEDO.clay)};
-    return loam * (0.85 + 0.3 * fract(id * 17.0));
-  }
-  if (id < 0.86) { rows = 1.0; passW = 7.5; return vec3(0.215, 0.175, 0.098) * v; } // stubble
-  if (id < 0.975) { soil = 1.0; rows = 3.0; passW = 4.5; return mix(${glslVec(SOIL_ALBEDO.maizeDark)}, ${glslVec(SOIL_ALBEDO.maizeLight)}, sub) * v; } // young maize over soil
-  rows = 1.0;
-  passW = 6.0;
-  return vec3(0.125, 0.125, 0.045) * v;                               // rapeseed in pod
-}
-
-// Coverage of a line band along a field edge, box-filtered over the pixel footprint: d is the distance from the
+${isPresent() ? '' : ERA_CROP_FNS}// Coverage of a line band along a field edge, box-filtered over the pixel footprint: d is the distance from the
 // edge (m, >= 0 inside this parcel; the neighbouring parcel has its own band on the other side, taken to be as
 // wide), w the band's half-width to its soft edge, soft that edge's width and fw the pixel footprint (m). Near
 // the camera it is the soft-edged band; once the band is under a pixel wide it fades to its mean coverage
@@ -674,7 +705,7 @@ float passWave(float x) {
   float s = clamp((abs(fract(x) - 0.5) - 0.25) / fw + 0.5, 0.0, 1.0) * 2.0 - 1.0;
   return s * (1.0 - smoothstep(0.2, 0.45, fw));
 }
-`;
+${presentText(FIELD_CROPS_FNS)}`;
 }
 
 export function fragmentSplat(): string {
@@ -781,13 +812,13 @@ if (tFarForest > 0.0) {
   float scatter = clamp((forestE - 0.2) * 2.1, 0.0, 1.0);
   forestW += (1.0 - forestW) * scatter * (1.0 - tKeepOpen) * tFarForest;
 }
-float farmW = smoothstep(0.25, 0.6, tBio.y + 0.12 * sB.a);
+float farmW = smoothstep(0.25, 0.6, tBio.y${isPresent() ? '' : ' + 0.12 * sB.a'});
 ${E('#if ERA_FARM\n')}if (tFarForest > 0.0) {
   // Land cover multiplies farmland by (1 - forest), so across a wood's edge ramp (a few hundred metres) the
   // two would blend half and half. Far away, recover the farmland share beneath and let the crisp forest
   // mask cut it: the fields run right up to the wall of trees.
   float farmUnder = clamp(tBio.y / max(1.0 - tBio.x, 0.08), 0.0, 1.0);
-  farmW = mix(farmW, smoothstep(0.25, 0.6, farmUnder + 0.12 * sB.a) * (1.0 - forestW), tFarForest);
+  farmW = mix(farmW, smoothstep(0.25, 0.6, farmUnder${isPresent() ? '' : ' + 0.12 * sB.a'}) * (1.0 - forestW), tFarForest);
 }
 ${E(`#else\nfarmW = 0.0;\n#endif\n${MARSH_WEIGHT}`)}float wet = smoothstep(0.78, 1.0, tBio.z);
 ${E(MARSH_WET)}
@@ -806,7 +837,7 @@ meadow = mix(meadow, ${P.alpine} * (0.8 + 0.25 * sD.b + 0.15 * sC.g), alpine * 0
 float krumm = smoothstep(treeLine - 50.0, treeLine + 100.0, tH) * (1.0 - smoothstep(treeLine + 250.0, treeLine + 450.0, tH));
 krumm *= smoothstep(0.5, 0.68, nC.b + 0.35 * (nD.g - 0.5) + 0.25 * concave);
 meadow = mix(meadow, vec3(0.022, 0.036, 0.016) * (0.85 + 0.3 * sD.a), krumm * 0.85);
-${X.cover}// Airfield: mown grass inside the perimeter fence.
+${presentText(MEADOW_DETAIL_GLSL)}${X.cover}// Airfield: mown grass inside the perimeter fence.
 vec2 tRw = runwayLocal(tXZ);
 float tFence = fenceDistance(tRw);
 ${X.mud}float airfield = 1.0 - smoothstep(-1.5, 1.5, tFence);
@@ -1031,14 +1062,15 @@ if (tRoad.x < ${(Math.max(...ROAD_HALF_WIDTH) + ROAD_VERGE + 2).toFixed(1)} + rF
 float farmWeight = 0.0;
 float farmSoil = 0.0;
 vec3 fieldCol = vec3(0.0);
-${E('#if ERA_FARM\n')}if (farmW > 0.001) {
+${presentText('vec2 farmSlope = vec2(0.0);\n' + FARM_EDGE_GLSL)}${E('#if ERA_FARM\n')}if (farmW > 0.001) {
   Parcel pc = parcelAt(vec2(tP.x, -tP.z));
-  float soil, rows, passW;
-  // Regional grassland share, evaluated at the parcel centre so a parcel is all crop or all pasture.
-  float region = texture(tNoise, vec2(pc.centre.x, -pc.centre.y) * (1.0 / 5200.0)).g;
-  float pasture = clamp(0.4 + 1.1 * (region - 0.5), 0.15, 0.9);
-  vec3 crop = cropColor(pc.id, pasture, soil, rows, passW);
-  // Parcels in and at the edge of the town: paddocks, pasture and gardens only (no crops, no hedgerows).
+${isPresent() ? '  float soil = 0.0;\n' : '  float soil, rows, passW;\n'}  // Regional grassland share, evaluated at the parcel centre so a parcel is all crop or all pasture.
+${isPresent() ? `  // (At a fixed mip level: the centre jumps from parcel to parcel, and the blurred level a jump asks for would give the
+  // pixels along the edge another share, so another crop - a dotted line of specks round the field.)
+  float region = textureLod(tNoise, vec2(pc.centre.x, -pc.centre.y) * (1.0 / 5200.0), 0.0).g;
+` : `  float region = texture(tNoise, vec2(pc.centre.x, -pc.centre.y) * (1.0 / 5200.0)).g;
+`}  float pasture = clamp(0.4 + 1.1 * (region - 0.5), 0.15, 0.9);
+${isPresent() ? '  int kind = cropKind(pc.id, pasture);\n  vec3 crop = cropAlbedo(kind, pc.id, pasture);\n' : '  vec3 crop = cropColor(pc.id, pasture, soil, rows, passW);\n'}  // Parcels in and at the edge of the town: paddocks, pasture and gardens only (no crops, no hedgerows).
   float townParcel = step(length(pc.centre - uTown.xy), uTown.z + ${TOWN_PARCEL_MARGIN.toFixed(1)}) * uTown.w;
 ${presentText(`  for (int i = 0; i < ${VILLAGE_MAX}; i++) {
     if (uVillage[i].z > 0.0) townParcel = max(townParcel, step(length(pc.centre - uVillage[i].xy), uVillage[i].z + ${TOWN_PARCEL_MARGIN.toFixed(1)}));
@@ -1047,48 +1079,8 @@ ${presentText(`  for (int i = 0; i < ${VILLAGE_MAX}; i++) {
     float k = fract(pc.id * 7.31);
     vec3 grass = k < 0.45 ? vec3(0.046, 0.078, 0.029) : k < 0.8 ? vec3(0.060, 0.086, 0.034) : vec3(0.085, 0.092, 0.045);
     crop = mix(grass * (0.8 + 0.4 * fract(pc.id * 17.0)), meadow, 0.3 + 0.6 * tUrbanW);
-    soil = 0.0;
-    rows = 0.0;
-    passW = 0.0;
-  }
-  // Within-field variation: patches of soil moisture, growth and weeds, sampled in the parcel's own frame
-  // with a per-parcel offset (neighbouring fields differ), plus a gentle gradient across the field. Bare
-  // soil shows it most: wet hollows dark, dry crests pale.
-  vec2 lp = pc.local + pc.id * vec2(5731.0, 2917.0);
-  float patches = (texture(tNoise, lp * (1.0 / 330.0)).r - 0.5) * 1.6 + (texture(tNoise, lp * (1.0 / 91.0)).g - 0.5) * 1.1;
-  crop *= 1.0 + mix(0.16, 0.3, soil) * patches + 0.06 * sD.a;
-  float ga = pc.id * 40.0;
-  crop *= 1.0 + 0.16 * dot(vec2(cos(ga), sin(ga)), pc.local / pc.size - 0.5);
-  // Rows run along the parcel's columns: world direction (east, north) = (-sin a, cos a); three.js xz.
-  vec2 rowDir = vec2(-sin(pc.angle), -cos(pc.angle));
-  vec3 tV = normalize(cameraPosition - tP);
-  float vAlong = dot(tV.xz, rowDir) / max(length(tV.xz), 1e-4);
-  float oblique = 1.0 - 0.6 * clamp(tV.y, 0.0, 1.0);
-  // Headlands: a band along both ends of the field where the machines turned, worked across the rows.
-  float headW = 12.0 + 12.0 * fract(pc.id * 13.1);
-  float head = 1.0 - smoothstep(headW - 1.0, headW + 1.0, min(pc.local.y, pc.size.y - pc.local.y));
-  if (rows > 0.0) {
-    // Directional reflectance of row crops: looking along the rows shows the shaded gaps between them,
-    // across them only the lit tops - so fields of different orientation differ in tone with the view.
-    float along = mix(abs(vAlong), sqrt(max(0.0, 1.0 - vAlong * vAlong)), head);
-    crop *= 1.0 + mix(0.12, 0.2, soil) * (0.5 - along) * oblique;
-    // Machine passes: each pass leaves the crop (or the tilth) leaning or rolled its own way, so alternate
-    // passes look lighter and darker seen along them (like mowing stripes) - the striping of fields seen
-    // from the air, visible for kilometres.
-    float wave = passW > 0.0 ? mix(passWave(pc.local.x / passW), passWave(pc.local.y / passW), head) : 0.0;
-    float dirSign = mix(vAlong, sqrt(max(0.0, 1.0 - vAlong * vAlong)), head);
-    crop *= 1.0 + 0.1 * wave * dirSign * oblique;
-    // Compaction on the headland: denser, darker soil; thinner crop.
-    crop *= 1.0 - 0.1 * head;
-  }
-  // Fine row texture along the columns: tramlines for cereals, furrows for ploughed land, maize rows,
-  // mowing swaths on cut meadows (they fade to their mean coverage with distance).
-  float alongX = mix(pc.local.x, pc.local.y, step(0.5, head));
-  if (rows == 1.0) crop = mix(crop, crop * 0.55 + vec3(0.03, 0.025, 0.015), stripe(alongX / 18.0, 0.028) * 0.85);
-  if (rows == 2.0) crop *= 0.75 + 0.5 * stripe(alongX / 0.8, 0.25);
-  if (rows == 3.0) crop = mix(crop, vec3(0.040, 0.085, 0.026) * (0.9 + 0.2 * sD.a), stripe(alongX / 0.75, 0.22) * 0.9);
-  if (rows == 4.0) crop *= 0.9 + 0.22 * stripe(alongX / 6.0, 0.12);
-  // Margins: grass strip at every edge, hedgerows (dark, lumpy) and tracks (bare packed soil).
+${isPresent() ? '    kind = k < 0.45 ? 0 : 1;\n' : '    soil = 0.0;\n    rows = 0.0;\n    passW = 0.0;\n'}  }
+${isPresent() ? FIELD_CROPS_GLSL : ERA_CROP_MARKS}  // Margins: grass strip at every edge, hedgerows (dark, lumpy) and tracks (bare packed soil).
   // Pixel footprint on the ground, m (the edge bands below are filtered over it).
   float edgeFw = max(fwidth(tXZ.x), fwidth(tXZ.y));
   float mEnd = 2.2 + 0.8 * sD.r;
@@ -1240,13 +1232,21 @@ if (tFarForest > 0.0 && tSunW.y > 0.02 && vLiftK < 0.999 && tBio.x > 0.02 && tBi
 // Ground layers, each sampled only where it shows: grass under the meadow and the grassy parcels, soil
 // under bare and row-crop parcels.
 ${E(MUD_LAYER)}float grassW = landW + (farmSoil < 0.5 ? farmWeight : 0.0);
-if (grassW > 0.001) {
+${presentText(`// (Where soil meets grass, a pixel's neighbours must take both branches too: the textures' mip levels come from the
+// differences between them, and an unlit neighbour gives the finest level - bright specks along the field's edge.)
+float soilEdge = abs(dFdx(farmSoil)) + abs(dFdy(farmSoil));
+`)}if (grassW > 0.001${presentText(' || soilEdge > 0.0')}) {
   Mat grass = layerTop(${LAYER.grass}, tXZ, tDist);
   if (farmSoil < 0.5) addMat(acc, grass, fieldCol, farmWeight);
   addMat(acc, grass, meadow, landW);
 }
-if (farmSoil > 0.5 && farmWeight > 0.001) addMat(acc, layerTop(${LAYER.soil}, tXZ, tDist), fieldCol, farmWeight);
-${E(VOLCANO_ASH)}if (sandW > 0.001) addMat(acc, layerTop(${LAYER.sand}, tXZ, tDist), ${P.sand} * (0.9 + 0.1 * sC.b), sandW);
+${isPresent() ? `if ((farmSoil > 0.5 && farmWeight > 0.001) || soilEdge > 0.0) {
+  Mat earth = layerTop(${LAYER.soil}, tXZ, tDist);
+  earth.albedo = min(earth.albedo, vec3(1.45));   // (its pale stones, a scatter of white dots otherwise)
+  if (farmSoil > 0.5) addMat(acc, earth, fieldCol, farmWeight);
+}
+` : `if (farmSoil > 0.5 && farmWeight > 0.001) addMat(acc, layerTop(${LAYER.soil}, tXZ, tDist), fieldCol, farmWeight);
+`}${presentText('acc.slope += farmSlope * farmWeight;\n')}${E(VOLCANO_ASH)}if (sandW > 0.001) addMat(acc, layerTop(${LAYER.sand}, tXZ, tDist), ${P.sand} * (0.9 + 0.1 * sC.b), sandW);
 ${eraSlot('speckle', UNDERSTOREY_SPECKLE_GLSL)}
 acc.albedo *= tEdgeShade;
 // Wet ground by water: darker and smoother.
