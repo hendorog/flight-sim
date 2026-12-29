@@ -28,11 +28,11 @@
    0.003,
    0.015
   ],
-  "outer": "719a750f15acdd81",
-  "glass": "56a240f0f331a30c",
-  "lining": "ab0f2aee45a3613a",
-  "defaults": "91bf499d24ed9bab",
-  "floor": "80 1f6502f906d9599b"
+  "outer": "e4550ffbf2179f25",
+  "glass": "23ab7c055936746f",
+  "lining": "1d955652f4b368c6",
+  "defaults": "5dda76d8e3d6e590",
+  "floor": "80 659783bd48bb9517"
  },
  "wings": {
   "meshes": 7,
@@ -232,10 +232,10 @@
  ],
  "fuselage": {
   "meshes": 11,
-  "vertices": 30975,
+  "vertices": 31198,
   "bbox": [
    -0.555997014,
-   -0.621978045,
+   -0.671228528,
    -1.904999971,
    0.555997014,
    0.805000007,
@@ -244,15 +244,15 @@
   "nodes": 13,
   "transforms": "80f0c805fef46b43",
   "parts": [
-   "/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:decc7403bd8ea477 position:a797ece06ba21d44 uv:81b74d7537356433 vis:1 shadow:11 order:0",
-   "/glazing|glass v4680 i27264:c02568073e50a309 normal:4fa9730cc03a502a position:b40a931250894820 uv:bdda797694178722 vis:1 shadow:00 order:2",
-   "/cabinLining|lining v5100 i29736:f6140fbce7a6b020 normal:67e4e5e6b0738cca position:217946325f9692dc uv:122b3be962ad7527 vis:1 shadow:01 order:0",
+   "/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:fc04aac4681e0870 position:5de8eecdd2280e4d uv:81b74d7537356433 vis:1 shadow:11 order:0",
+   "/glazing|glass v4680 i27264:c02568073e50a309 normal:0fcc08dde9edd177 position:cedcfa26021c6bf2 uv:bdda797694178722 vis:1 shadow:00 order:2",
+   "/cabinLining|lining v5100 i29736:f6140fbce7a6b020 normal:52c34cbb16233017 position:9997547609907906 uv:122b3be962ad7527 vis:1 shadow:01 order:0",
    "fuselageFittings/fuselageFittings:plainPaint|plainPaint v49 i144:79769b45fe6d0c23 normal:d54729f828fafd2c position:4674326db5109c0b uv:3fa05595d056c97b vis:1 shadow:11 order:0",
-   "fuselageFittings/fuselageFittings:black|black v466 i2124:8bfa4a1250026162 normal:915fc1a5a9b3dd8b position:799883ca2bd1c68e uv:c56eca2dd9936d43 vis:1 shadow:11 order:0",
+   "fuselageFittings/fuselageFittings:black|black v664 i3084:20fed8b3ca030f4f normal:4665d769878510c3 position:a6dece990ea61235 uv:c74664f98b1d372b vis:1 shadow:11 order:0",
    "fuselageFittings/fuselageFittings:trimPlastic|trimPlastic v65 i192:192653c5766c89d3 normal:f183aef81156476c position:6470aea35a346791 uv:0d9b429564945bfb vis:1 shadow:11 order:0",
-   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 normal:aed878785e6ebcec position:b5a5a1ab469705d5 uv:0d9b429564945bfb vis:1 shadow:11 order:0",
-   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v50 i144:b5d20fe50fc6d01b normal:618cb4b5411e842b position:5dbe473dfd39d333 uv:2d153665f6dbb363 vis:1 shadow:11 order:0",
-   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:db4b32af6ddec143 position:47af18292888f5db uv:9e9d2d61261222db vis:1 shadow:11 order:0",
+   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 normal:aed878785e6ebcec position:a7b5ba60e55981fe uv:0d9b429564945bfb vis:1 shadow:11 order:0",
+   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v75 i216:faae33c546203aa3 normal:fcb614c8b97f6fc4 position:a04a68765bb114ea uv:0adc2ab59b84cd0b vis:1 shadow:11 order:0",
+   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:7d789a8750d11af5 position:79a3621bfdf53047 uv:9e9d2d61261222db vis:1 shadow:11 order:0",
    "fuselageFittings/fuselageFittings:antennaPaint|antennaPaint v306 i1440:a2e60bd2630a2bc8 normal:1df6d0c56e55f047 position:a6bba58ce9b1573e uv:d24f2355eb15f297 vis:1 shadow:11 order:0",
    "fuselageFittings/fuselageFittings:chrome|chrome v180 i864:cb98151587538733 normal:93afa63d80249f9b position:602e0cc5073a594b uv:bb0a0d5d0c6dfe0b vis:1 shadow:11 order:0"
   ]
@@ -260,8 +260,8 @@
  "windowSdf": {
   "window": "107d4d011e7a6c5f",
   "inside": 13012,
-  "inlet": "be04e98595266023",
-  "inletOutline": "1e47b728bae67274",
+  "inlet": "b0566eae895c86aa",
+  "inletOutline": "55d6cd13be80fc83",
   "registration": "N417FS",
   "paint": {
    "white": [
@@ -296,12 +296,12 @@
    ]
   },
   "inletConstants": {
-   "y": 0.285,
-   "z": 0.035,
-   "ry": 0.098,
-   "rz": 0.06,
-   "n": 3.2,
-   "xMin": 1.8
+   "y": 0.247,
+   "z": 0,
+   "ry": 0.105,
+   "rz": 0.1,
+   "n": 2.7,
+   "xMin": 1.72
   }
  },
  "cabinVisibility": {
@@ -367,10 +367,10 @@
    "/trimWheel:black|black v2364 i2364:6ca95171128ebccb normal:12cad455ba2a947b position:23cb77b9f4097783 uv:fab7092d27e48167 vis:1 shadow:11 order:0",
    "/trimWheel:knobWhite|knobWhite v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:36e47a0559bd8f63 uv:d0f0da45b29ec093 vis:1 shadow:11 order:0",
    "/trimWheel:knobBlack|knobBlack v296 i576:ad3ccaea98f79862 normal:26e96555b373698b position:b841bc55cadfdb03 uv:93357afd8709e23b vis:1 shadow:11 order:0",
-   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb normal:9244d91c2455607e position:1e4dccd59834bab7 uv:a458db8eaac7f95e vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 normal:d7b52d596287b6f7 position:871cdef96114e197 uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 normal:cd315ba51db5c8d3 position:46b9df39d5d4515f uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 normal:f98afbc9933630a7 position:f920ca8d24237faf uv:8708b1753b6e5a53 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb normal:78fe2c30f84a0f0a position:ef1739854547c013 uv:514be822fc59d56e vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 normal:f5aa9787e78f3d65 position:2a5722e59a03bcbb uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 normal:cd315ba51db5c8d3 position:3c8de2b197a69daf uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 normal:3fdb691dea61d4c3 position:b279404de5dc87df uv:2bee93e90f26190b vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:seatFabric|seatFabric v30424 i47160:21a77bf9055df7f9 normal:80cbffbd68359e7f position:e21d2ec24cb1749a uv:7fa003bc07c4cc36 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:chrome|chrome v2272 i3360:1243b471bbecd24d normal:74c6cb61c1fbede3 position:811f55dd46adbea7 uv:e887284ce5183cb6 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:darkMetal|darkMetal v5704 i5976:9d9571e573948975 normal:54db1905a7a8eac3 position:41c7cffd154c2407 uv:5392cae518f0cc43 vis:1 shadow:01 order:0",
@@ -459,10 +459,10 @@
    "/trimWheel:black|black v2364 i2364:6ca95171128ebccb normal:12cad455ba2a947b position:23cb77b9f4097783 uv:fab7092d27e48167 vis:1 shadow:11 order:0",
    "/trimWheel:knobWhite|knobWhite v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:36e47a0559bd8f63 uv:d0f0da45b29ec093 vis:1 shadow:11 order:0",
    "/trimWheel:knobBlack|knobBlack v296 i576:ad3ccaea98f79862 normal:26e96555b373698b position:b841bc55cadfdb03 uv:93357afd8709e23b vis:1 shadow:11 order:0",
-   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb normal:9244d91c2455607e position:1e4dccd59834bab7 uv:a458db8eaac7f95e vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 normal:d7b52d596287b6f7 position:871cdef96114e197 uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 normal:cd315ba51db5c8d3 position:46b9df39d5d4515f uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 normal:f98afbc9933630a7 position:f920ca8d24237faf uv:8708b1753b6e5a53 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb normal:78fe2c30f84a0f0a position:ef1739854547c013 uv:514be822fc59d56e vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 normal:f5aa9787e78f3d65 position:2a5722e59a03bcbb uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 normal:cd315ba51db5c8d3 position:3c8de2b197a69daf uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 normal:3fdb691dea61d4c3 position:b279404de5dc87df uv:2bee93e90f26190b vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:seatFabric|seatFabric v30424 i47160:21a77bf9055df7f9 normal:80cbffbd68359e7f position:e21d2ec24cb1749a uv:7fa003bc07c4cc36 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:chrome|chrome v2272 i3360:1243b471bbecd24d normal:74c6cb61c1fbede3 position:811f55dd46adbea7 uv:e887284ce5183cb6 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:darkMetal|darkMetal v5704 i5976:9d9571e573948975 normal:54db1905a7a8eac3 position:41c7cffd154c2407 uv:5392cae518f0cc43 vis:1 shadow:01 order:0",
@@ -680,7 +680,7 @@
   ]
  },
  "cockpit.fitted": {
-  "glareshield": "3768 871cdef96114e197",
+  "glareshield": "3768 2a5722e59a03bcbb",
   "liningPanel": "320 3143d7c2f848df66 11bc5b25a8f1258b"
  },
  "cockpit.lamps.c152": {
@@ -962,7 +962,7 @@
   "nodes": 8,
   "transforms": "02af9255758b0963",
   "parts": [
-   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -988,7 +988,7 @@
   "nodes": 8,
   "transforms": "1c56a19d8c06124b",
   "parts": [
-   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1010,7 +1010,7 @@
   "nodes": 8,
   "transforms": "1c56a19d8c06124b",
   "parts": [
-   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1032,7 +1032,7 @@
   "nodes": 8,
   "transforms": "1c56a19d8c06124b",
   "parts": [
-   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1054,7 +1054,7 @@
   "nodes": 8,
   "transforms": "1c56a19d8c06124b",
   "parts": [
-   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:spinnerPaint|spinnerPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1111,7 +1111,7 @@
  },
  "visual": {
   "meshes": 123,
-  "vertices": 227289,
+  "vertices": 227735,
   "bbox": [
    -5.5,
    -1.359810127,
@@ -1123,14 +1123,14 @@
   "nodes": 169,
   "transforms": "c0f566f54e738955",
   "parts": [
-   "C172/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:decc7403bd8ea477 position:a797ece06ba21d44 uv:81b74d7537356433 vis:1 shadow:11 order:0",
-   "C172/glazing|glass v4680 i27264:c02568073e50a309 normal:4fa9730cc03a502a position:b40a931250894820 uv:bdda797694178722 vis:1 shadow:00 order:2",
+   "C172/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:fc04aac4681e0870 position:5de8eecdd2280e4d uv:81b74d7537356433 vis:1 shadow:11 order:0",
+   "C172/glazing|glass v4680 i27264:c02568073e50a309 normal:0fcc08dde9edd177 position:cedcfa26021c6bf2 uv:bdda797694178722 vis:1 shadow:00 order:2",
    "fuselageFittings/fuselageFittings:plainPaint|plainPaint v355 i1584:6e4e3eb669e374ce normal:cc9c6f589ea09c10 position:a2000f041e1c1c1e uv:56fd6d250dffc31f vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:black|black v466 i2124:8bfa4a1250026162 normal:915fc1a5a9b3dd8b position:799883ca2bd1c68e uv:c56eca2dd9936d43 vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:black|black v664 i3084:20fed8b3ca030f4f normal:4665d769878510c3 position:a6dece990ea61235 uv:c74664f98b1d372b vis:1 shadow:01 order:0",
    "fuselageFittings/fuselageFittings:trimPlastic|trimPlastic v65 i192:192653c5766c89d3 cabinCubeN:672efcd48f9b7cc4 cabinCubeP:0426fbc3f0d6631d cabinVis:debedcc268eb7308 normal:f183aef81156476c position:6470aea35a346791 uv:0d9b429564945bfb vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 cabinCubeN:f92772cef66055d6 cabinCubeP:8ecbe6d5e6c1391d cabinVis:b3ae5f622162fccc normal:aed878785e6ebcec position:b5a5a1ab469705d5 uv:0d9b429564945bfb vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v50 i144:b5d20fe50fc6d01b normal:618cb4b5411e842b position:5dbe473dfd39d333 uv:2d153665f6dbb363 vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:db4b32af6ddec143 position:47af18292888f5db uv:9e9d2d61261222db vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 cabinCubeN:bbbd012b1647f6b1 cabinCubeP:ee6b9a21504749c3 cabinVis:d85ce2700f6dbfb4 normal:aed878785e6ebcec position:a7b5ba60e55981fe uv:0d9b429564945bfb vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v75 i216:faae33c546203aa3 normal:fcb614c8b97f6fc4 position:a04a68765bb114ea uv:0adc2ab59b84cd0b vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:7d789a8750d11af5 position:79a3621bfdf53047 uv:9e9d2d61261222db vis:1 shadow:01 order:0",
    "fuselageFittings/fuselageFittings:chrome|chrome v180 i864:cb98151587538733 normal:93afa63d80249f9b position:602e0cc5073a594b uv:bb0a0d5d0c6dfe0b vis:1 shadow:01 order:0",
    "/controlSurface:wingPaint|wingPaint v765 i3960:3d8906834b295ca1 normal:04f5e4be2b4ed4a4 position:416d04f6e50c91e0 uv:488f090d680af34d vis:1 shadow:11 order:0",
    "/controlSurface:wingPaint|wingPaint v945 i5016:42690e6ce5de7cc2 normal:8502ba2cf13e7a92 position:480d89ebce3dcae1 uv:609b302b13410cdb vis:1 shadow:11 order:0",
@@ -1170,7 +1170,7 @@
    "/|darkMetal v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:d89c8ce5ade2e733 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "/|darkMetal v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:d89c8ce5ade2e733 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "landingGear/gearFixed:darkMetal|darkMetal v248 i480:c80a072de288d29b normal:e248649d0ef43ceb position:aee1b00dc02f70d7 uv:93079905963f4aa3 vis:1 shadow:01 order:0",
-   "propeller/spinner:navyPaint|navyPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:navyPaint|navyPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:11 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1230,10 +1230,10 @@
    "/trimWheel:black|black v2364 i2364:6ca95171128ebccb cabinCubeN:d61754813506aefb cabinCubeP:1f74939ae2d0b9a0 cabinVis:d98ad0e7dfc4f989 normal:12cad455ba2a947b position:23cb77b9f4097783 uv:fab7092d27e48167 vis:1 shadow:01 order:0",
    "/trimWheel:knobWhite|knobWhite v24 i36:b6dbda6580baea6f cabinCubeN:24c51b51f7fcf9a3 cabinCubeP:5384a54716440f59 cabinVis:b4acd6cbdde92ce1 normal:bef3920546019d33 position:36e47a0559bd8f63 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "/trimWheel:knobBlack|knobBlack v296 i576:ad3ccaea98f79862 cabinCubeN:81f1923535367c5b cabinCubeP:beb38d3e0307ae72 cabinVis:515ee2888f16b602 normal:26e96555b373698b position:b841bc55cadfdb03 uv:93357afd8709e23b vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb cabinCubeN:84a536ce4760f062 cabinCubeP:fc1575a3ea5c2b0d cabinVis:24181939b95efd45 normal:9244d91c2455607e position:1e4dccd59834bab7 uv:a458db8eaac7f95e vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 cabinCubeN:75bf434ce05341ea cabinCubeP:c2873a8112286ba9 cabinVis:d8fa8fa9f550aaaf normal:d7b52d596287b6f7 position:871cdef96114e197 uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 cabinCubeN:56fe0ba33c7ed3c3 cabinCubeP:759c97a997273acd cabinVis:50455c2bc419ffb1 normal:cd315ba51db5c8d3 position:46b9df39d5d4515f uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 cabinCubeN:c06564458e919e7f cabinCubeP:03bc9fe6e6b9c474 cabinVis:2929edb86f0c18ae normal:f98afbc9933630a7 position:f920ca8d24237faf uv:8708b1753b6e5a53 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb cabinCubeN:7afd21e8e58fba76 cabinCubeP:8a4b4891206ad0ff cabinVis:2549abd65a089910 normal:78fe2c30f84a0f0a position:ef1739854547c013 uv:514be822fc59d56e vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 cabinCubeN:334a474fc9e35195 cabinCubeP:02e0e45333649561 cabinVis:49e74aa52508efb7 normal:f5aa9787e78f3d65 position:2a5722e59a03bcbb uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 cabinCubeN:28b2ee5f95a8f4bf cabinCubeP:02d46606994b6284 cabinVis:4aebf3183fe0bfa0 normal:cd315ba51db5c8d3 position:3c8de2b197a69daf uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 cabinCubeN:00a54ed948c1ef81 cabinCubeP:37a5f9d7209e2247 cabinVis:a639f32b08acfc0b normal:3fdb691dea61d4c3 position:b279404de5dc87df uv:2bee93e90f26190b vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:seatFabric|seatFabric v30424 i47160:21a77bf9055df7f9 cabinCubeN:4127896efcbae658 cabinCubeP:08324439304d655d cabinVis:8e3a1b3069d0276c normal:80cbffbd68359e7f position:e21d2ec24cb1749a uv:7fa003bc07c4cc36 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:chrome|chrome v2272 i3360:1243b471bbecd24d cabinCubeN:4b1a41bfccdb5e5b cabinCubeP:52090e36b71b4512 cabinVis:3e165d635eb47721 normal:74c6cb61c1fbede3 position:811f55dd46adbea7 uv:e887284ce5183cb6 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:darkMetal|darkMetal v5704 i5976:9d9571e573948975 cabinCubeN:4b5907fa18d94300 cabinCubeP:ad6b66416c37d2dd cabinVis:7c26d3152538017d normal:54db1905a7a8eac3 position:41c7cffd154c2407 uv:5392cae518f0cc43 vis:1 shadow:01 order:0",
@@ -1244,8 +1244,8 @@
    "cabinFixed/cabinFixed:trimPlastic|trimPlastic v14544 i60048:fb36801f793f9019 cabinCubeN:7191b95af46704f0 cabinCubeP:cd53e105a9031b93 cabinVis:f5f7b76323277c05 normal:83d70781748cb7f7 position:9ee234351bd29acb uv:4320029c9745cb24 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:sunVisor|sunVisor v1800 i1800:2f543f35d91d3f3b cabinCubeN:fbe081456826a63b cabinCubeP:f45468e773707391 cabinVis:7dae3102fa90003a normal:17f206b56c13dfb3 position:6181a9857cea00e7 uv:908ce7556f18aed3 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:placard|placard v12 i12:28cb9c3537ce439f cabinCubeN:0586f03e93ae3cb8 cabinCubeP:26b3a1e886c59774 cabinVis:c008743349709405 normal:3c46676564c02023 position:792eee174ffd3c7d uv:47bf03b37c174503 vis:1 shadow:01 order:0",
-   "cockpit/cabinLining|lining v5100 i29736:f6140fbce7a6b020 cabinCubeN:b8ee1f1d384a8299 cabinCubeP:4a7e6d22b727adba cabinVis:eaa76de167d9e81b normal:67e4e5e6b0738cca position:217946325f9692dc uv:122b3be962ad7527 vis:1 shadow:01 order:0",
-   "C172/shadowProxy:C172|shadowProxy v17485 i86682:de440ec223dc4f6e position:1f9d858b28106b9d vis:1 shadow:10 order:0"
+   "cockpit/cabinLining|lining v5100 i29736:f6140fbce7a6b020 cabinCubeN:7ba8bb0beac49553 cabinCubeP:91e068dfe57d9ba3 cabinVis:a7063f6816cf96f6 normal:52c34cbb16233017 position:9997547609907906 uv:122b3be962ad7527 vis:1 shadow:01 order:0",
+   "C172/shadowProxy:C172|shadowProxy v17708 i87714:e95ca6fbcd33a89d position:79c708dee26f6728 vis:1 shadow:10 order:0"
   ],
   "name": "C172",
   "pilotEye": [
@@ -1255,10 +1255,10 @@
   ]
  },
  "visual.textures": {
-  "colour": "4096x2048 66965c37eb364c6d",
-  "detail": "4096x2048 b2d013c735446777",
-  "glass": "1024x512 2087d765610ace23",
-  "lining": "2048x2048 90720083a6d44065",
+  "colour": "4096x2048 b9faf39b2edae6bf",
+  "detail": "4096x2048 061dbadbbd983309",
+  "glass": "1024x512 70b76f85cacc9903",
+  "lining": "2048x2048 84c29b002d594cc2",
   "fin": "512x1024 d48fbdb9e1ac2093",
   "finUv": [
    -0.35,
@@ -1313,14 +1313,14 @@
  "visual.frame": {
   "transforms": "9042bcae329c68b0",
   "parts": [
-   "C172/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:decc7403bd8ea477 position:a797ece06ba21d44 uv:81b74d7537356433 vis:1 shadow:11 order:0",
-   "C172/glazing|glass v4680 i27264:c02568073e50a309 normal:4fa9730cc03a502a position:b40a931250894820 uv:bdda797694178722 vis:1 shadow:00 order:2",
+   "C172/fuselageSkin|fuselagePaint v19888 i117600:4a15549e2172db94 normal:fc04aac4681e0870 position:5de8eecdd2280e4d uv:81b74d7537356433 vis:1 shadow:11 order:0",
+   "C172/glazing|glass v4680 i27264:c02568073e50a309 normal:0fcc08dde9edd177 position:cedcfa26021c6bf2 uv:bdda797694178722 vis:1 shadow:00 order:2",
    "fuselageFittings/fuselageFittings:plainPaint|plainPaint v355 i1584:6e4e3eb669e374ce normal:cc9c6f589ea09c10 position:a2000f041e1c1c1e uv:56fd6d250dffc31f vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:black|black v466 i2124:8bfa4a1250026162 normal:915fc1a5a9b3dd8b position:799883ca2bd1c68e uv:c56eca2dd9936d43 vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:black|black v664 i3084:20fed8b3ca030f4f normal:4665d769878510c3 position:a6dece990ea61235 uv:c74664f98b1d372b vis:1 shadow:01 order:0",
    "fuselageFittings/fuselageFittings:trimPlastic|trimPlastic v65 i192:192653c5766c89d3 cabinCubeN:672efcd48f9b7cc4 cabinCubeP:0426fbc3f0d6631d cabinVis:debedcc268eb7308 normal:f183aef81156476c position:6470aea35a346791 uv:0d9b429564945bfb vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 cabinCubeN:f92772cef66055d6 cabinCubeP:8ecbe6d5e6c1391d cabinVis:b3ae5f622162fccc normal:aed878785e6ebcec position:b5a5a1ab469705d5 uv:0d9b429564945bfb vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v50 i144:b5d20fe50fc6d01b normal:618cb4b5411e842b position:5dbe473dfd39d333 uv:2d153665f6dbb363 vis:1 shadow:01 order:0",
-   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:db4b32af6ddec143 position:47af18292888f5db uv:9e9d2d61261222db vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:panelPlastic|panelPlastic v65 i192:ddf70745dd48bf53 cabinCubeN:bbbd012b1647f6b1 cabinCubeP:ee6b9a21504749c3 cabinVis:d85ce2700f6dbfb4 normal:aed878785e6ebcec position:a7b5ba60e55981fe uv:0d9b429564945bfb vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:darkMetal|darkMetal v75 i216:faae33c546203aa3 normal:fcb614c8b97f6fc4 position:a04a68765bb114ea uv:0adc2ab59b84cd0b vis:1 shadow:01 order:0",
+   "fuselageFittings/fuselageFittings:exhaust|exhaust v126 i600:3983002d0fcb8603 normal:7d789a8750d11af5 position:79a3621bfdf53047 uv:9e9d2d61261222db vis:1 shadow:01 order:0",
    "fuselageFittings/fuselageFittings:chrome|chrome v180 i864:cb98151587538733 normal:93afa63d80249f9b position:602e0cc5073a594b uv:bb0a0d5d0c6dfe0b vis:1 shadow:01 order:0",
    "/controlSurface:wingPaint|wingPaint v765 i3960:3d8906834b295ca1 normal:04f5e4be2b4ed4a4 position:416d04f6e50c91e0 uv:488f090d680af34d vis:1 shadow:11 order:0",
    "/controlSurface:wingPaint|wingPaint v945 i5016:42690e6ce5de7cc2 normal:8502ba2cf13e7a92 position:480d89ebce3dcae1 uv:609b302b13410cdb vis:1 shadow:11 order:0",
@@ -1360,7 +1360,7 @@
    "/|darkMetal v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:d89c8ce5ade2e733 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "/|darkMetal v24 i36:b6dbda6580baea6f normal:bef3920546019d33 position:d89c8ce5ade2e733 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "landingGear/gearFixed:darkMetal|darkMetal v248 i480:c80a072de288d29b normal:e248649d0ef43ceb position:aee1b00dc02f70d7 uv:93079905963f4aa3 vis:1 shadow:01 order:0",
-   "propeller/spinner:navyPaint|navyPaint v1517 i7488:46950c3e3050ab9a normal:b3724063a095bef1 position:8be9c3bd97b6eb1d uv:532b55f25a840dcc vis:1 shadow:11 order:0",
+   "propeller/spinner:navyPaint|navyPaint v1517 i7488:46950c3e3050ab9a normal:d3c0cbf9346ca491 position:0be1a0dc07ecdee8 uv:532b55f25a840dcc vis:1 shadow:11 order:0",
    "/bladeFront:propFront|propFront v1292 i7128:66e189f9a9cd5d45 color:2fe60735e4feba13 normal:6826be49024234cb position:350a6fb9e781436b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "/bladeBack:propBack|propBack v1292 i7128:66e189f9a9cd5d45 color:b1237d6da382227b normal:f754d5d517b28adf position:d559a059f037471b uv:eb8a3fa5b00093ab instances:1:8c90d7a5c69f33eb vis:1 shadow:01 order:0",
    "propeller/bladeTrail|bladeTrail v3492 i20160:c2864826c973618e normal:f06ebfa54dccb343 position:9d682a4cc07bb66a trailBack:ff8af7cd5274e27b trailFront:890d5d0d9afaecbb trailSection:fa348cc85928f4c4 uv:200b7b6aeb9dbb54 vis:0 shadow:00 order:0",
@@ -1420,10 +1420,10 @@
    "/trimWheel:black|black v2364 i2364:6ca95171128ebccb cabinCubeN:d61754813506aefb cabinCubeP:1f74939ae2d0b9a0 cabinVis:d98ad0e7dfc4f989 normal:12cad455ba2a947b position:23cb77b9f4097783 uv:fab7092d27e48167 vis:1 shadow:01 order:0",
    "/trimWheel:knobWhite|knobWhite v24 i36:b6dbda6580baea6f cabinCubeN:24c51b51f7fcf9a3 cabinCubeP:5384a54716440f59 cabinVis:b4acd6cbdde92ce1 normal:bef3920546019d33 position:36e47a0559bd8f63 uv:d0f0da45b29ec093 vis:1 shadow:01 order:0",
    "/trimWheel:knobBlack|knobBlack v296 i576:ad3ccaea98f79862 cabinCubeN:81f1923535367c5b cabinCubeP:beb38d3e0307ae72 cabinVis:515ee2888f16b602 normal:26e96555b373698b position:b841bc55cadfdb03 uv:93357afd8709e23b vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb cabinCubeN:84a536ce4760f062 cabinCubeP:fc1575a3ea5c2b0d cabinVis:24181939b95efd45 normal:9244d91c2455607e position:1e4dccd59834bab7 uv:a458db8eaac7f95e vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 cabinCubeN:75bf434ce05341ea cabinCubeP:c2873a8112286ba9 cabinVis:d8fa8fa9f550aaaf normal:d7b52d596287b6f7 position:871cdef96114e197 uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 cabinCubeN:56fe0ba33c7ed3c3 cabinCubeP:759c97a997273acd cabinVis:50455c2bc419ffb1 normal:cd315ba51db5c8d3 position:46b9df39d5d4515f uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
-   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 cabinCubeN:c06564458e919e7f cabinCubeP:03bc9fe6e6b9c474 cabinVis:2929edb86f0c18ae normal:f98afbc9933630a7 position:f920ca8d24237faf uv:8708b1753b6e5a53 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:panelPlastic|panelPlastic v5168 i15564:cb20926b161246bb cabinCubeN:7afd21e8e58fba76 cabinCubeP:8a4b4891206ad0ff cabinVis:2549abd65a089910 normal:78fe2c30f84a0f0a position:ef1739854547c013 uv:514be822fc59d56e vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:glareshield|glareshield v3768 i3768:3be23a8dbd750fb3 cabinCubeN:334a474fc9e35195 cabinCubeP:02e0e45333649561 cabinVis:49e74aa52508efb7 normal:f5aa9787e78f3d65 position:2a5722e59a03bcbb uv:0f0b679dc63afb63 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:black|black v5420 i6588:cb78fd5629631c50 cabinCubeN:28b2ee5f95a8f4bf cabinCubeP:02d46606994b6284 cabinVis:4aebf3183fe0bfa0 normal:cd315ba51db5c8d3 position:3c8de2b197a69daf uv:23d6de8ecd8c74c8 vis:1 shadow:01 order:0",
+   "cabinFixed/cabinFixed:carpet|carpet v3096 i8352:e1fdc13b529112a7 cabinCubeN:00a54ed948c1ef81 cabinCubeP:37a5f9d7209e2247 cabinVis:a639f32b08acfc0b normal:3fdb691dea61d4c3 position:b279404de5dc87df uv:2bee93e90f26190b vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:seatFabric|seatFabric v30424 i47160:21a77bf9055df7f9 cabinCubeN:4127896efcbae658 cabinCubeP:08324439304d655d cabinVis:8e3a1b3069d0276c normal:80cbffbd68359e7f position:e21d2ec24cb1749a uv:7fa003bc07c4cc36 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:chrome|chrome v2272 i3360:1243b471bbecd24d cabinCubeN:4b1a41bfccdb5e5b cabinCubeP:52090e36b71b4512 cabinVis:3e165d635eb47721 normal:74c6cb61c1fbede3 position:811f55dd46adbea7 uv:e887284ce5183cb6 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:darkMetal|darkMetal v5704 i5976:9d9571e573948975 cabinCubeN:4b5907fa18d94300 cabinCubeP:ad6b66416c37d2dd cabinVis:7c26d3152538017d normal:54db1905a7a8eac3 position:41c7cffd154c2407 uv:5392cae518f0cc43 vis:1 shadow:01 order:0",
@@ -1434,8 +1434,8 @@
    "cabinFixed/cabinFixed:trimPlastic|trimPlastic v14544 i60048:fb36801f793f9019 cabinCubeN:7191b95af46704f0 cabinCubeP:cd53e105a9031b93 cabinVis:f5f7b76323277c05 normal:83d70781748cb7f7 position:9ee234351bd29acb uv:4320029c9745cb24 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:sunVisor|sunVisor v1800 i1800:2f543f35d91d3f3b cabinCubeN:fbe081456826a63b cabinCubeP:f45468e773707391 cabinVis:7dae3102fa90003a normal:17f206b56c13dfb3 position:6181a9857cea00e7 uv:908ce7556f18aed3 vis:1 shadow:01 order:0",
    "cabinFixed/cabinFixed:placard|placard v12 i12:28cb9c3537ce439f cabinCubeN:0586f03e93ae3cb8 cabinCubeP:26b3a1e886c59774 cabinVis:c008743349709405 normal:3c46676564c02023 position:792eee174ffd3c7d uv:47bf03b37c174503 vis:1 shadow:01 order:0",
-   "cockpit/cabinLining|lining v5100 i29736:f6140fbce7a6b020 cabinCubeN:b8ee1f1d384a8299 cabinCubeP:4a7e6d22b727adba cabinVis:eaa76de167d9e81b normal:67e4e5e6b0738cca position:217946325f9692dc uv:122b3be962ad7527 vis:1 shadow:01 order:0",
-   "C172/shadowProxy:C172|shadowProxy v17485 i86682:de440ec223dc4f6e position:1f9d858b28106b9d vis:1 shadow:10 order:0"
+   "cockpit/cabinLining|lining v5100 i29736:f6140fbce7a6b020 cabinCubeN:7ba8bb0beac49553 cabinCubeP:91e068dfe57d9ba3 cabinVis:a7063f6816cf96f6 normal:52c34cbb16233017 position:9997547609907906 uv:122b3be962ad7527 vis:1 shadow:01 order:0",
+   "C172/shadowProxy:C172|shadowProxy v17708 i87714:e95ca6fbcd33a89d position:79c708dee26f6728 vis:1 shadow:10 order:0"
   ],
   "lights": "104e95dba2b3f6a1",
   "shadowWheels": [
