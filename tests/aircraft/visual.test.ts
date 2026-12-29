@@ -99,7 +99,7 @@ describe('C172S_VISUAL', () => {
 
   it('the cabin roof between the wing roots follows the root section of the wing', () => {
     const keys = V.fuselage.keys;
-    expect(keys).toHaveLength(32);
+    expect(keys).toHaveLength(34);
     // Nose to tail.
     keys.forEach((k, i) => i > 0 && expect(k[0]).toBeLessThan(keys[i - 1][0]));
     expect(keys[0][0]).toBe(V.fuselage.frontX);

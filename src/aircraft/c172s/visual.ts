@@ -129,16 +129,19 @@ function bellyWeight(x: number): number {
 
 function fuselageKeys(): Key[] {
   const nose: Key[] = [
-    // Nose bowl: a fairly flat face close around the spinner backplate, rounding over to the cowling sides
-    // within ~6 cm (the inlets sit on the flat face and its rounded edge).
-    [FRONT_X, -0.19, 0.2, 0.0, 0.19, 2.0, 2.0, 0],
-    [1.901, -0.214, 0.27, 0.02, 0.31, 2.5, 2.4, 0],
-    [1.888, -0.226, 0.322, 0.03, 0.385, 2.9, 2.7, 0],
-    [1.85, -0.233, 0.36, 0.04, 0.43, 3.0, 2.8, 0],
-    [1.75, -0.236, 0.39, 0.045, 0.447, 3.0, 2.8, 0],
-    [1.6, -0.237, 0.405, 0.05, 0.458, 3.0, 2.8, 0],
-    [1.3, -0.232, 0.44, 0.05, 0.485, 3.2, 3.0, 0],
-    [FIREWALL_X, -0.222, 0.475, 0.04, 0.51, 3.4, 3.2, 0],
+    // Nose bowl (scaled from head-on and three-quarter photographs of 172s by the propeller's diameter): a round
+    // opening close about the spinner, a face that leans back below it into a deep chin, and a lower cowl whose bottom
+    // runs aft level with the cabin belly. The inlets sit in the upper half of the face.
+    [FRONT_X, -0.158, 0.158, 0.0, 0.158, 2.0, 2.0, 0],
+    [1.899, -0.17, 0.225, 0.02, 0.245, 2.2, 2.1, 0],
+    [1.885, -0.178, 0.3, 0.05, 0.325, 2.5, 2.2, 0],
+    [1.855, -0.187, 0.385, 0.08, 0.385, 2.7, 2.3, 0],
+    [1.81, -0.195, 0.45, 0.1, 0.42, 2.8, 2.35, 0],
+    [1.74, -0.203, 0.503, 0.115, 0.443, 2.9, 2.4, 0],
+    [1.64, -0.211, 0.538, 0.12, 0.46, 3.0, 2.5, 0],
+    [1.5, -0.219, 0.557, 0.11, 0.474, 3.1, 2.6, 0],
+    [1.3, -0.226, 0.566, 0.08, 0.492, 3.2, 2.8, 0],
+    [FIREWALL_X, -0.224, 0.507, 0.045, 0.513, 3.4, 3.3, 0],
     // Windscreen: the top line rakes up to the wing leading edge.
     [0.85, -0.3, 0.495, 0.02, 0.522, 3.6, 3.8, 0],
     [0.7, -0.4, 0.51, 0.0, HW - 0.002, 3.9, 4.1, 0],
@@ -177,10 +180,12 @@ function fuselageKeys(): Key[] {
 }
 
 /**
- * Cowling air inlets either side of the spinner: rounded openings about 0.2 m wide and 0.12 m tall, seen from
- * ahead (a superellipse; the duct behind runs to the baffle).
+ * Cowling air inlets either side of the spinner: rounded openings about 0.2 m square, level with the propeller shaft and
+ * running in close to the spinner, seen from ahead (a superellipse; the duct behind runs to the baffle).
  */
-const inlet = (y: number): AirframeVisualDef['fuselage']['inlets'][number] => ({ y, z: 0.035, w: 0.196, h: 0.12, r: 0.04, exponent: 3.2, xMin: 1.8, baffleX: 1.73 });
+const inlet = (y: number): AirframeVisualDef['fuselage']['inlets'][number] => ({ y, z: 0.0, w: 0.21, h: 0.2, r: 0.04, exponent: 2.7, xMin: 1.72, baffleX: 1.62 });
+/** The induction air box low on the chin, its filter a little way in. */
+const AIR_BOX: AirframeVisualDef['fuselage']['inlets'][number] = { y: 0, z: 0.36, w: 0.2, h: 0.095, r: 0.01, exponent: 9, xMin: 1.74, baffleX: 1.76 };
 
 const FUSELAGE: AirframeVisualDef['fuselage'] = {
   keys: fuselageKeys(),
@@ -189,9 +194,9 @@ const FUSELAGE: AirframeVisualDef['fuselage'] = {
   ridgeW: 0.055,
   grid: { rows: 176, cols: 112 },
   nose: 'prop',
-  inlets: [inlet(0.285), inlet(-0.285)],
-  // The stack leaves the lower right cowling, angled down and aft.
-  exhaust: { pos: [1.2, 0.17, 0.4], radius: 0.028 },
+  inlets: [inlet(0.247), inlet(-0.247), AIR_BOX],
+  // The stack leaves the bottom of the cowling right of the nose leg, pointing down and a little aft.
+  exhaust: { pos: [1.43, 0.2, 0.46], radius: 0.029, dir: [-0.09, 0.02, 0.2] },
   // Two VHF comm blades on the cabin roof (behind the wing carry-through), the transponder stub on the belly.
   antennas: [
     { kind: 'blade', pos: [-1.38, 0, -0.565], height: 0.24 },
@@ -353,7 +358,7 @@ const PROP: PropVisualDef = {
     [1.0, 0.03],
   ],
   geometricPitch: PROP_PITCH,
-  spinner: { baseX: SPINNER_BASE_X, radius: 0.2, length: C172.fuselage.noseX - SPINNER_BASE_X },
+  spinner: { baseX: SPINNER_BASE_X, radius: 0.146, length: C172.fuselage.noseX - SPINNER_BASE_X },
   // Satin grey thrust face, matt black back (anti-glare, seen from the cockpit), white tips.
   paint: { face: [0.45, 0.46, 0.47], back: [0.035, 0.035, 0.037], tip: [0.9, 0.9, 0.88], tipBand: 0.075 },
 };
@@ -565,25 +570,24 @@ const LIVERY: LiveryDef = {
   registration: 'N417FS',
   // White, navy band, red accent line.
   palette: { base: [225, 226, 222], band: [26, 40, 74], accent: [168, 30, 40] },
-  // Band centre height and half width along the body; its nose end is sheared so that it sweeps.
+  // Band centre height and half width along the body; it runs out to a point behind the nose bowl.
   stripe: {
-    xs: [-5.1, -4.4, -3.8, -3.0, -2.2, -1.5, -0.5, 0.5, 1.2, 1.95],
-    centre: [-0.235, -0.175, -0.1, -0.015, 0.075, 0.135, 0.17, 0.172, 0.165, 0.14],
-    half: [0.03, 0.034, 0.038, 0.043, 0.05, 0.062, 0.074, 0.078, 0.076, 0.068],
-    noseShearX: 1.84,
+    xs: [-5.1, -4.4, -3.8, -3.0, -2.2, -1.5, -0.5, 0.5, 1.0, 1.35, 1.66],
+    centre: [-0.235, -0.175, -0.1, -0.015, 0.075, 0.135, 0.17, 0.172, 0.168, 0.158, 0.142],
+    half: [0.03, 0.034, 0.038, 0.043, 0.05, 0.062, 0.074, 0.076, 0.064, 0.038, 0.002],
+    noseShearX: 1.64,
   },
   lettering: { x0: -3.62, x1: -1.98, z0: -0.325, z1: -0.075 },
   construction: 'metal',
   // Tail-cone skin joints, the cowling's split line, the exhaust stack the soot streaks aft from.
-  skinJoints: [-2.3, -3.35, -4.4],
-  cowlSplitZ: 0.05,
-  soot: { x: 1.1, y: 0.17 },
-  // The split line and its camloc fasteners, the induction-air grille below the spinner, the oil filler door in
+  skinJoints: [1.7, -2.3, -3.35, -4.4],
+  cowlSplitZ: -0.01,
+  soot: { x: 1.34, y: 0.2 },
+  // The split line and its camloc fasteners, the oil filler door in
   // the cowl top; the rivet row along the cabin floor line.
   cowl: {
     splitEndX: 1.86,
     camlocEndX: 1.8,
-    grille: { x: 1.84, z0: 0.19, z1: 0.27, halfWidth: 0.1 },
     oilDoor: { x: 1.325, halfLength: 0.155, halfWidth: 0.13 },
   },
   floorRivets: { z: 0.3, x1: -1.35 },
