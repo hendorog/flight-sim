@@ -404,9 +404,6 @@ ${DITHER_GLSL}
 ${HEMI_OCT_GLSL}
 uniform sampler2D tImpAlbedo;
 uniform sampler2D tImpNormal;
-#ifdef USE_LOGARITHMIC_DEPTH_BUFFER
-uniform float logDepthBufFC;
-#endif
 varying vec3 vCamL;
 varying vec3 vRayL;
 varying vec3 vRayW;
@@ -565,7 +562,7 @@ export function createImpostorMaterial(albedo: THREE.Texture, normal: THREE.Text
       .replace('#include <lights_fragment_maps>', FOLIAGE_IBL);
     useVertexLogDepth(shader);
   };
-  mat.customProgramCacheKey = () => 'tree-impostor-v17';
+  mat.customProgramCacheKey = () => 'tree-impostor-v18';
   return mat;
 }
 
