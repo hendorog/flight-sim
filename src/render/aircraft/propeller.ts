@@ -247,8 +247,8 @@ export class Propeller {
     plate.rotateX(Math.PI / 2);
     plate.translate(0, 0, -(SPINNER_BASE_X - P.hub[0]) + 0.006);
     const hubParts = new MeshBatch();
-    hubParts.add(mat.plainPaint, spinner);
-    hubParts.add(mat.plainPaint, plate);
+    hubParts.add(mat.spinnerPaint, spinner);
+    hubParts.add(mat.spinnerPaint, plate);
     this.group.add(...hubParts.build('spinner').children);
     this.group.add(this.blades);
     this.group.add(this.trail.mesh);

@@ -101,7 +101,7 @@ export function buildTail(mat: AircraftMaterials, root: THREE.Object3D, def: Tai
       surfaceCap(stabPlanform, contour.pts, y0, new THREE.Vector3(-side, 0, 0), mirror),
       surfaceCap(stabPlanform, contour.pts, y1, new THREE.Vector3(side, 0, 0), mirror),
     ].map((g) => g.applyMatrix4(inv));
-    attach(hinge, mat.wingPaint, tabGeo, 'trimTab');
+    attach(hinge, mat.tailPaint, tabGeo, 'trimTab');
     parent.object.add(hinge.object);
     tabs.push(hinge);
   };
@@ -132,7 +132,7 @@ export function buildTail(mat: AircraftMaterials, root: THREE.Object3D, def: Tai
       } else {
         parts.push(surfaceGeometry(stabPlanform, { stations: tipRows(0), contour: full, mirror, thicknessScale: stabTip }));
       }
-      attach(hinge, mat.wingPaint, parts, 'stabilator');
+      attach(hinge, mat.tailPaint, parts, 'stabilator');
       root.add(hinge.object);
       elevators.push(hinge);
       if (tabDef && tabbed) addTab(hinge, tabDef, side);
@@ -162,7 +162,7 @@ export function buildTail(mat: AircraftMaterials, root: THREE.Object3D, def: Tai
         thicknessScale: stabTip,
       });
       if (stab) stabParts.push(fixed);
-      else batch.add(mat.wingPaint, fixed);
+      else batch.add(mat.tailPaint, fixed);
       const y0 = elevatorY0;
       const y1 = hTip - 0.012;
       // Axis toward the aircraft's right on both sides: positive rotation = trailing edge down.
@@ -186,7 +186,7 @@ export function buildTail(mat: AircraftMaterials, root: THREE.Object3D, def: Tai
         parts.push(surfaceGeometry(stabPlanform, { stations: stations(y0, y1, 12), contour: elev.pts, mirror, thicknessScale: tipRound }));
       }
       parts.push(surfaceCap(stabPlanform, elev.pts, y0, new THREE.Vector3(-side, 0, 0), mirror));
-      attach(hinge, mat.wingPaint, stabInv ? parts.map((g) => g.applyMatrix4(stabInv!)) : parts, 'elevator');
+      attach(hinge, mat.tailPaint, stabInv ? parts.map((g) => g.applyMatrix4(stabInv!)) : parts, 'elevator');
       (stab ? stab.object : root).add(hinge.object);
       elevators.push(hinge);
 
@@ -194,7 +194,7 @@ export function buildTail(mat: AircraftMaterials, root: THREE.Object3D, def: Tai
       if (tabDef && tabbed) addTab(hinge, tabDef, side);
     }
     if (stab) {
-      attach(stab, mat.wingPaint, stabParts, 'stabiliser');
+      attach(stab, mat.tailPaint, stabParts, 'stabiliser');
       root.add(stab.object);
       tabs.push(stab);
     }

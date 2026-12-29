@@ -493,8 +493,8 @@ function addAntennas(batch: MeshBatch, mat: AircraftMaterials, antennas: Airfram
     return gridGeometry(spec);
   };
   for (const a of antennas) {
-    if (a.kind === 'blade') batch.add(mat.darkMetal, blade(a.pos[0], a.pos[1], a.pos[2], a.height ?? 0.2, false));
-    else if (a.kind === 'stub') batch.add(mat.darkMetal, blade(a.pos[0], a.pos[1], a.pos[2], a.height ?? 0.09, true));
+    if (a.kind === 'blade') batch.add(mat.antennaPaint, blade(a.pos[0], a.pos[1], a.pos[2], a.height ?? 0.2, false));
+    else if (a.kind === 'stub') batch.add(mat.antennaPaint, blade(a.pos[0], a.pos[1], a.pos[2], a.height ?? 0.09, true));
     else {
       // Whip: a thin rod standing on the roof, raked aft.
       const h = a.height ?? 0.5;

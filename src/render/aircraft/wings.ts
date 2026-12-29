@@ -247,7 +247,7 @@ function addStrut(batch: MeshBatch, mat: AircraftMaterials, side: 1 | -1, s: Non
     32,
     frd(1, 0, 0),
   );
-  batch.add(mat.wingPaint, gridGeometry(spec));
+  batch.add(mat.strutPaint, gridGeometry(spec));
 }
 
 /** Fuel filler cap on the wing top over the tank. */

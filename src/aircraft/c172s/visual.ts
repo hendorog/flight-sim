@@ -564,12 +564,12 @@ const COCKPIT: CockpitDef = {
 const LIVERY: LiveryDef = {
   registration: 'N417FS',
   // White, navy band, red accent line.
-  palette: { base: [236, 237, 234], band: [26, 40, 74], accent: [168, 30, 40] },
+  palette: { base: [225, 226, 222], band: [26, 40, 74], accent: [168, 30, 40] },
   // Band centre height and half width along the body; its nose end is sheared so that it sweeps.
   stripe: {
     xs: [-5.1, -4.4, -3.8, -3.0, -2.2, -1.5, -0.5, 0.5, 1.2, 1.95],
     centre: [-0.235, -0.175, -0.1, -0.015, 0.075, 0.135, 0.17, 0.172, 0.165, 0.14],
-    half: [0.03, 0.034, 0.038, 0.043, 0.047, 0.05, 0.05, 0.05, 0.05, 0.05],
+    half: [0.03, 0.034, 0.038, 0.043, 0.05, 0.062, 0.074, 0.078, 0.076, 0.068],
     noseShearX: 1.84,
   },
   lettering: { x0: -3.62, x1: -1.98, z0: -0.325, z1: -0.075 },
@@ -589,6 +589,16 @@ const LIVERY: LiveryDef = {
   floorRivets: { z: 0.3, x1: -1.35 },
   // The fin band continues the fuselage stripe's sweep: z = bandZ0 + (x - bandX0) * slope; navy cap on top.
   fin: { bandZ0: -0.62, bandX0: -4.7, slope: 0.72, cap: 0.14 },
+  // Navy wing and tailplane tips behind a red line, navy spinner, striped wheel fairings, white antennas. The rib
+  // stations are approximate; the tank cover lies between the inboard ribs.
+  surfaces: {
+    wingTip: 0.25,
+    tailTip: 0.17,
+    wingRibs: [0.99, 1.37, 1.75, 2.17, 2.55, 3.0, 3.45, 3.91, 4.37, 4.83, 5.2],
+    tailRibs: [0.22, 0.55, 0.88, 1.21, 1.5],
+    tank: { y0: 0.78, y1: 2.12, xc0: 0.27, xc1: 0.62 },
+    seamDarken: 0.45,
+  },
   texture: { w: 4096, h: 2048 },
 };
 

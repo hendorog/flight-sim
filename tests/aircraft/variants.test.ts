@@ -44,7 +44,7 @@ afterAll(() => {
 const DEG = Math.PI / 180;
 
 /** Every lofted (painted) mesh under `root` faces outward with normals that agree with its winding. */
-function expectOutward(root: THREE.Object3D, paint = /\|(wingPaint|finPaint|plainPaint)$/): number {
+function expectOutward(root: THREE.Object3D, paint = /\|(wingPaint|tailPaint|strutPaint|finPaint|plainPaint|fairingPaint)$/): number {
   let tested = 0;
   for (const m of worldMeshes(root)) {
     if (!paint.test(m.name)) continue;
@@ -345,7 +345,7 @@ describe('tail variants', () => {
     expect(nonFinite(root)).toBe(0);
     expect(expectOutward(root)).toBeGreaterThanOrEqual(6);
     // No fixed stabiliser: the wing-painted parts are all on the two hinges.
-    expect(tail.structure.children.some((m) => m.name === 'tail:wingPaint')).toBe(false);
+    expect(tail.structure.children.some((m) => m.name === 'tail:tailPaint')).toBe(false);
     expect(tail.tabs.length).toBe(2);
     expect(tail.trimTab).toBe(tail.tabs[0]);
     expect(tail.tabGearing).toBe(1.5);
@@ -356,7 +356,7 @@ describe('tail variants', () => {
     const c = PA34_GEOMETRY.hTail.rootChord;
     const pivot = def.h.pivotFraction!;
     for (const half of tail.elevators) {
-      const mesh = half.object.children.find((m) => m.name === 'stabilator:wingPaint') as THREE.Mesh;
+      const mesh = half.object.children.find((m) => m.name === 'stabilator:tailPaint') as THREE.Mesh;
       const before = positions(mesh, root);
       const le = argMax(before, (p) => -p.z);
       const te = argMax(before, (p) => p.z);
@@ -372,7 +372,7 @@ describe('tail variants', () => {
     // The tabs ride on the stabilator halves (they move with them) and are cut out of them: the stabilator's
     // trailing edge between the tab's ends stops at the tab's hinge (82 % chord).
     for (const tab of tail.tabs) expect(tail.elevators.some((e) => e.object === tab.object.parent)).toBe(true);
-    const right = positions(tail.elevators[1].object.children.find((m) => m.name === 'stabilator:wingPaint') as THREE.Mesh, root);
+    const right = positions(tail.elevators[1].object.children.find((m) => m.name === 'stabilator:tailPaint') as THREE.Mesh, root);
     const qc = def.h.quarterChord.x;
     const inTabSpan = right.filter((p) => p.x > def.h.tab!.y0 + 0.05 && p.x < def.h.tab!.y1 - 0.05);
     const aftMost = Math.min(...inTabSpan.map((p) => -p.z));
@@ -492,7 +492,7 @@ describe('landing gear variants', () => {
     expect(nonFinite(gear.group)).toBe(0);
     let tested = 0;
     for (const m of worldMeshes(gear.group)) {
-      if (!/\|plainPaint$/.test(m.name)) continue;
+      if (!/\|(plainPaint|fairingPaint)$/.test(m.name)) continue;
       const f = facing(m);
       expect(f.outward / f.total, m.name).toBeGreaterThan(0.9);
       expect(f.normalAgree / f.total, m.name).toBeGreaterThan(0.97);

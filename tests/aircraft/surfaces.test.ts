@@ -114,7 +114,7 @@ describe('lofted and swept surfaces face outward', () => {
       for (const m of meshes) {
         // Gear: only the lofted legs and fairings (plainPaint). The hubs, axles and oleo fittings are stacks
         // of overlapping closed primitives whose faces legitimately face one another.
-        if (name === 'gear' && !/\|plainPaint$/.test(m.name)) continue;
+        if (name === 'gear' && !/\|(plainPaint|fairingPaint)$/.test(m.name)) continue;
         tested++;
         const f = facing(m);
         const frac = f.outward / f.total;
