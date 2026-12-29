@@ -773,7 +773,7 @@ const COCKPIT: CockpitDef = {
 
 const LIVERY: LiveryDef = {
   registration: 'N47PC',
-  palette: { base: [242, 243, 242], band: [34, 62, 128], accent: [140, 146, 152] },
+  palette: { base: [228, 229, 228], band: [34, 62, 128], accent: [140, 146, 152] },
   accentBelow: true,
   // From the cowl behind the spinner along the lower cabin under the windows, sweeping up the tailcone to the fin.
   stripe: {
@@ -792,6 +792,18 @@ const LIVERY: LiveryDef = {
   // The airstair, cargo and exit door gaps read as dark outlines from across the ramp (PHOTO ZS-JDD cargo door).
   doorSeam: { halfWidth: 0.004, darken: 0.55 },
   fin: { bandZ0: hz(2.45), bandX0: sx(12.2), slope: 0.75, cap: 0.12 },
+  // Blue winglets and tailplane tips, polished spinner; flush-riveted stiffened skins. The rib stations are approximate.
+  surfaces: {
+    wingTip: 0.04,
+    tailTip: 0.22,
+    wingRibs: Array.from({ length: 15 }, (_, i) => 1.05 + i * 0.46),
+    tailRibs: Array.from({ length: 6 }, (_, i) => 0.35 + i * 0.38),
+    seamDarken: 0.45,
+    rivets: 'flush',
+    wingRows: [0.15, 0.3, 0.45, 0.6],
+    wingLaps: [0.15, 0.62],
+    spinner: 'polished',
+  },
   texture: { w: 4096, h: 2048 },
 };
 

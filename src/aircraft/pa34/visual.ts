@@ -790,7 +790,7 @@ const COCKPIT: CockpitDef = {
 const LIVERY: LiveryDef = {
   registration: 'N34FS',
   // Overall white, a broad mid-blue band at the window sill with a thin dark accent line under it (s.12).
-  palette: { base: [240, 240, 236], band: [36, 78, 150], accent: [24, 32, 52] },
+  palette: { base: [226, 227, 224], band: [36, 78, 150], accent: [24, 32, 52] },
   accentBelow: true,
   // From the nose along the sides at sill level to the tail, sweeping up toward the fin.
   stripe: {
@@ -807,6 +807,20 @@ const LIVERY: LiveryDef = {
   floorRivets: { z: 0.3, x1: CABIN_REAR_X },
   // The band sweeps up across the fin and rudder: z = bandZ0 + (x - bandX0) * slope.
   fin: { bandZ0: -0.75, bandX0: -4.4, slope: 0.55, cap: 0.1 },
+  // Blue tips behind the dark line, white spinners. Piper's beads on flaps and ailerons, wider apart than Cessna's
+  // (spacing estimated); the stabilator riveted along its ribs. The rib stations are approximate.
+  surfaces: {
+    wingTip: 0.26,
+    tailTip: 0.2,
+    wingRibs: Array.from({ length: 11 }, (_, i) => 1.1 + i * 0.44),
+    tailRibs: Array.from({ length: 6 }, (_, i) => 0.25 + i * 0.3),
+    seamDarken: 0.45,
+    beadPitch: 0.15,
+    rivets: 'proud',
+    wingRows: [0.12, 0.25, 0.4, 0.55, 0.68],
+    wingLaps: [0.4],
+    spinner: 'base',
+  },
   texture: { w: 4096, h: 2048 },
 };
 

@@ -612,7 +612,7 @@ const COCKPIT: CockpitDef = {
 const LIVERY: LiveryDef = {
   registration: 'N152FS',
   // Overall white, a broad red side stripe with a thin dark line along it.
-  palette: { base: [238, 238, 234], band: [172, 30, 36], accent: [52, 40, 44] },
+  palette: { base: [226, 226, 222], band: [172, 30, 36], accent: [52, 40, 44] },
   // "a thinner second stripe ... just below it" (s.12).
   accentBelow: true,
   // The stripe starts on the cowl behind the spinner, runs aft at door-handle height below the windows and narrows
@@ -642,6 +642,18 @@ const LIVERY: LiveryDef = {
   // The fin band continues the stripe's sweep: z = bandZ0 + (x - bandX0) * slope; a cap in the stripe colour.
   fin: { bandZ0: -0.72, bandX0: -4.45, slope: 0.72, cap: 0.12 },
   // The two-seaters may use the smaller texture.
+  // Red wing and tailplane tips behind the dark line, a white spinner; the 172's pressed beads and rivets. The rib
+  // stations are approximate.
+  surfaces: {
+    wingTip: 0.22,
+    tailTip: 0.15,
+    wingRibs: [0.95, 1.35, 1.75, 2.15, 2.55, 2.97, 3.4, 3.83, 4.25, 4.67],
+    tailRibs: [0.22, 0.52, 0.82, 1.12, 1.36],
+    seamDarken: 0.45,
+    beadPitch: 0.112,
+    rivets: 'proud',
+    spinner: 'base',
+  },
   texture: { w: 2048, h: 1024 },
 };
 

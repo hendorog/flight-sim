@@ -635,7 +635,7 @@ const COCKPIT: CockpitDef = {
 
 const LIVERY: LiveryDef = {
   registration: 'N208FS',
-  palette: { base: [241, 241, 238], band: [30, 52, 108], accent: [190, 150, 64] },
+  palette: { base: [227, 228, 225], band: [30, 52, 108], accent: [190, 150, 64] },
   accentBelow: true,
   // Along the cowling from behind the spinner, under the windows, and sweeping up the tailcone toward the fin.
   stripe: {
@@ -654,6 +654,19 @@ const LIVERY: LiveryDef = {
   floorRivets: { z: FLOOR_Z + 0.02, x1: CABIN_REAR_X },
   // The band sweeps up across the fin and rudder: z = bandZ0 + (x - bandX0) * slope.
   fin: { bandZ0: T - 1.15, bandX0: -5.6, slope: 0.6, cap: 0.15 },
+  // Blue tips behind the gold line, polished spinner. Plain riveted skins on the moving surfaces too (an ASSUMPTION: no
+  // source found for their stiffening); the rib stations are approximate.
+  surfaces: {
+    wingTip: 0.35,
+    tailTip: 0.24,
+    wingRibs: Array.from({ length: 16 }, (_, i) => 0.95 + i * 0.44),
+    tailRibs: Array.from({ length: 7 }, (_, i) => 0.3 + i * 0.4),
+    seamDarken: 0.45,
+    rivets: 'proud',
+    wingRows: [0.12, 0.2, 0.36, 0.52, 0.66],
+    wingLaps: [0.2, 0.66],
+    spinner: 'polished',
+  },
   texture: { w: 4096, h: 2048 },
 };
 

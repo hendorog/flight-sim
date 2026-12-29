@@ -4,23 +4,24 @@
 // lower surface from the trailing to the leading edge, 0.5..1 along the upper surface back to the trailing edge.
 // Left and right share the coordinates, so nothing here may be handed (no lettering).
 //
-// Layout taken from photographs of the 172S: pressed stiffening beads across the flaps, ailerons and elevators about
-// 0.11 m apart, protruding rivets along ribs, stringers and the spar, flush skin forward of the front spar. Rib stations
-// are approximate; depths, darkening and wear are set by eye.
+// The metalwork is the type's own (LiveryDef.surfaces): pressed stiffening beads across the moving surfaces, protruding
+// or flush rivets along ribs, stringers and spars, or the smooth skin of a composite. Rib stations are approximate;
+// depths, darkening and wear are set by eye.
 
 import * as THREE from 'three';
-import type { LiveryDef, TailVisualDef, WingVisualDef, FRD } from './airframe/types';
+import type { AirframeVisualDef, LiveryDef, TailVisualDef, WingVisualDef, FRD } from './airframe/types';
 
 type RGB = FRD;
 type Ctx = CanvasRenderingContext2D;
 type Surfaces = NonNullable<LiveryDef['surfaces']>;
+type Painted = Pick<AirframeVisualDef, 'livery' | 'wing' | 'tail'>;
 
-export interface SurfaceMaps { colour: THREE.CanvasTexture; detail: THREE.CanvasTexture }
-
-/** A moving surface in the skin: span y0..y1, aft of chord fraction `hinge`. */
-interface Moving { y0: number; y1: number; hinge: number }
+/** A moving surface in the skin: span y0..y1, aft of chord fraction `hinge`; `plain`: no beads (a tab). */
+interface Moving { y0: number; y1: number; hinge: number; plain?: boolean }
 
 interface Layout {
+  /** Size of the maps along the span, px. */
+  w: number;
   /** Half span: the maps' range of u, m. */
   span: number;
   /** A mean chord, for lengths along it, m. */
@@ -34,6 +35,9 @@ interface Layout {
   tipFrom: number;
   tank?: Surfaces['tank'];
   capWear?: readonly { y: number; xc: number }[];
+  /** Spacing of the pressed beads, m. Absent: none. */
+  beadPitch?: number;
+  rivets: Surfaces['rivets'];
 }
 
 const css = (c: RGB, a = 1): string => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
@@ -67,27 +71,58 @@ function random(seed: number): () => number {
   };
 }
 
-const BEAD_PITCH = 0.112;
 const BEAD_WIDTH = 0.026;
 /** Beads start this far (chord fraction) behind the hinge and end short of the trailing edge. */
 const beadStart = (m: Moving): number => m.hinge + 0.055;
 const BEAD_END = 0.975;
 
-function draw(o: Layout, livery: LiveryDef, w: number, hColour: number, hDetail: number): SurfaceMaps {
-  const { base, band, accent } = livery.palette;
-  const px = w / o.span;
-  /** Row of chord fraction xc on the upper (1) or lower (-1) surface. */
-  const row = (xc: number, s: 1 | -1, H: number): number => (0.5 + s * 0.5 * xc) * H;
-  const rect = (g: Ctx, H: number, y0: number, y1: number, xa: number, xb: number, s: 1 | -1): void => {
-    const a = row(xa, s, H);
-    const b = row(xb, s, H);
-    g.fillRect(y0 * px, Math.min(a, b), (y1 - y0) * px, Math.abs(b - a));
-  };
-  const SIDES = [1, -1] as const;
+/** Span stations of the beads across a moving surface. */
+function beads(o: Layout, m: Moving): number[] {
+  const out: number[] = [];
+  if (o.beadPitch !== undefined && !m.plain) for (let y = m.y0 + 0.05; y < m.y1 - 0.03; y += o.beadPitch) out.push(y);
+  return out;
+}
 
+const SIDES = [1, -1] as const;
+
+/** Row of chord fraction xc on the upper (1) or lower (-1) surface of a map H high. */
+const row = (xc: number, s: 1 | -1, H: number): number => (0.5 + s * 0.5 * xc) * H;
+
+type Rect = (y0: number, y1: number, xa: number, xb: number, s: 1 | -1) => void;
+const rectOf = (g: Ctx, px: number, H: number): Rect => (y0, y1, xa, xb, s) => {
+  const a = row(xa, s, H);
+  const b = row(xb, s, H);
+  g.fillRect(y0 * px, Math.min(a, b), (y1 - y0) * px, Math.abs(b - a));
+};
+
+/** The spans over which chord fraction xc lies on the fixed skin, clear of every moving surface. */
+function fixedSpans(o: Layout, xc: number): [number, number][] {
+  const out: [number, number][] = [];
+  let from = 0;
+  for (const m of [...o.moving].sort((a, b) => a.y0 - b.y0)) {
+    if (m.hinge > xc + 0.008) continue;
+    if (m.y0 > from) out.push([from, m.y0]);
+    from = Math.max(from, m.y1);
+  }
+  if (from < o.span) out.push([from, o.span]);
+  return out;
+}
+
+/** Chord fractions a rib's rivets run over at span y: the fixed skin, and the moving surface where that has no beads. */
+function ribRuns(o: Layout, y: number): [number, number][] {
+  const m = o.moving.find((q) => y > q.y0 && y < q.y1);
+  if (o.beadPitch !== undefined) return [[0.12, Math.min(0.7, m?.hinge ?? 0.7) - 0.01]];
+  return m ? [[0.12, m.hinge - 0.015], [m.hinge + 0.05, 0.965]] : [[0.12, 0.965]];
+}
+
+function drawColour(o: Layout, livery: LiveryDef, HC: number): THREE.CanvasTexture {
+  const { base, band, accent } = livery.palette;
+  const w = o.w;
+  const px = w / o.span;
+  const riveted = o.rivets !== 'none';
   // --- colour ---
-  const c = canvas(w, hColour);
-  const HC = hColour;
+  const c = canvas(w, HC);
+  const rect = rectOf(c, px, HC);
   c.fillStyle = css(base);
   c.fillRect(0, 0, w, HC);
   // Broad, faint unevenness: sun-chalked and washed areas.
@@ -103,28 +138,31 @@ function draw(o: Layout, livery: LiveryDef, w: number, hColour: number, hDetail:
     c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
   for (const s of SIDES) {
-    c.fillStyle = dark(0.1);
-    for (const y of o.ribs) rect(c, HC, y - 0.003, y + 0.003, 0.1, Math.min(0.7, ...o.moving.map((m) => m.hinge)), s);
-    c.fillStyle = dark(0.09);
-    for (const xc of o.rows) rect(c, HC, 0, o.span, xc - 0.0018, xc + 0.0018, s);
-    c.fillStyle = dark(0.24);
-    for (const xc of o.laps) rect(c, HC, 0, o.span, xc - 0.0015, xc + 0.0015, s);
+    if (riveted) {
+      const k = o.rivets === 'flush' ? 0.7 : 1;
+      c.fillStyle = dark(0.1 * k);
+      for (const y of o.ribs) for (const [a, b] of ribRuns(o, y)) rect(y - 0.003, y + 0.003, a, b, s);
+      c.fillStyle = dark(0.09 * k);
+      for (const xc of o.rows) for (const [a, b] of fixedSpans(o, xc)) rect(a, b, xc - 0.0018, xc + 0.0018, s);
+      c.fillStyle = dark(0.24);
+      for (const xc of o.laps) for (const [a, b] of fixedSpans(o, xc)) rect(a, b, xc - 0.0015, xc + 0.0015, s);
+    }
     for (const m of o.moving) {
       // Beads: a shaded flank either side of the crown.
-      for (let y = m.y0 + 0.05; y < m.y1 - 0.03; y += BEAD_PITCH) {
+      for (const y of beads(o, m)) {
         c.fillStyle = dark(0.13);
-        rect(c, HC, y - BEAD_WIDTH / 2, y - BEAD_WIDTH / 2 + 0.006, beadStart(m), BEAD_END, s);
-        rect(c, HC, y + BEAD_WIDTH / 2 - 0.006, y + BEAD_WIDTH / 2, beadStart(m), BEAD_END, s);
+        rect(y - BEAD_WIDTH / 2, y - BEAD_WIDTH / 2 + 0.006, beadStart(m), BEAD_END, s);
+        rect(y + BEAD_WIDTH / 2 - 0.006, y + BEAD_WIDTH / 2, beadStart(m), BEAD_END, s);
       }
       // Occlusion in the gap at the surface's nose and at its ends.
       const n = 6;
       for (let k = 0; k < n; k++) {
         c.fillStyle = dark(0.42 * (1 - k / n));
-        rect(c, HC, m.y0, m.y1, m.hinge + 0.018 + k * 0.004, m.hinge + 0.022 + k * 0.004, s);
+        rect(m.y0, m.y1, m.hinge + 0.018 + k * 0.004, m.hinge + 0.022 + k * 0.004, s);
       }
       c.fillStyle = dark(0.5);
-      rect(c, HC, m.y0 - 0.006, m.y0 + 0.012, m.hinge, 1, s);
-      rect(c, HC, m.y1 - 0.012, m.y1 + 0.006, m.hinge, 1, s);
+      rect(m.y0 - 0.006, m.y0 + 0.012, m.hinge, 1, s);
+      rect(m.y1 - 0.012, m.y1 + 0.006, m.hinge, 1, s);
     }
   }
   if (o.tank) {
@@ -165,84 +203,105 @@ function draw(o: Layout, livery: LiveryDef, w: number, hColour: number, hDetail:
   c.fillRect((o.tipFrom - 0.055) * px, 0, 0.026 * px, HC);
   c.fillStyle = dark(0.35);
   c.fillRect((o.tipFrom - 0.002) * px, 0, 0.004 * px, HC);
+  return texture(c, true, o.span);
+}
 
-  // --- detail ---
-  const d = canvas(w, hDetail);
-  const HD = hDetail;
+function drawDetail(o: Layout, HD: number): THREE.CanvasTexture {
+  const px = o.w / o.span;
+  const d = canvas(o.w, HD);
+  const rect = rectOf(d, px, HD);
+  /** Rivet heads: proud of the skin, or a flush head's faint ring. */
+  const head = o.rivets === 'flush' ? 'rgb(119,92,0)' : 'rgb(168,92,0)';
   const flush = 'rgb(128,72,0)';
   d.fillStyle = flush;
-  d.fillRect(0, 0, w, HD);
+  d.fillRect(0, 0, o.w, HD);
   const perChord = HD / 2 / o.chord;
   const rivet = (y: number, xc: number, s: 1 | -1): void => {
     d.beginPath();
     d.ellipse(y * px, row(xc, s, HD), Math.max(1.1, 0.0034 * px), Math.max(1.1, 0.0034 * perChord), 0, 0, Math.PI * 2);
     d.fill();
   };
+  if (o.rivets === 'none') return texture(d, false, o.span);
   for (const s of SIDES) {
     d.fillStyle = 'rgb(100,120,0)';
-    for (const xc of o.laps) rect(d, HD, 0, o.span, xc - 0.001, xc + 0.001, s);
-    d.fillStyle = 'rgb(168,92,0)';
-    const aft = Math.min(0.7, ...o.moving.map((m) => m.hinge)) - 0.01;
-    for (const y of o.ribs) for (let xc = 0.12; xc < aft; xc += 0.032 / o.chord) rivet(y, xc, s);
-    for (const xc of o.rows) for (let y = 0.02; y < o.tipFrom; y += 0.032) rivet(y, xc, s);
+    for (const xc of o.laps) for (const [a, b] of fixedSpans(o, xc)) rect(a, b, xc - 0.001, xc + 0.001, s);
+    d.fillStyle = head;
+    for (const y of o.ribs) for (const [a, b] of ribRuns(o, y)) for (let xc = a; xc < b; xc += 0.032 / o.chord) rivet(y, xc, s);
+    for (const xc of o.rows) for (const [a, b] of fixedSpans(o, xc)) for (let y = a + 0.02; y < Math.min(b, o.tipFrom); y += 0.032) rivet(y, xc, s);
     for (const m of o.moving) {
-      for (let y = m.y0 + 0.05; y < m.y1 - 0.03; y += BEAD_PITCH) {
+      for (const y of beads(o, m)) {
         // The crown in four steps; its ends run out over a few centimetres.
         for (let k = 1; k <= 4; k++) {
           const half = (BEAD_WIDTH / 2) * Math.cos((k / 5) * (Math.PI / 2));
           const v = Math.round(128 + 70 * Math.sin((k / 4) * (Math.PI / 2)));
           d.fillStyle = `rgb(${v},78,0)`;
-          rect(d, HD, y - half, y + half, beadStart(m) + 0.006 * k, BEAD_END - 0.004 * k, s);
+          rect(y - half, y + half, beadStart(m) + 0.006 * k, BEAD_END - 0.004 * k, s);
         }
-        d.fillStyle = 'rgb(168,92,0)';
-        rivet(y + BEAD_PITCH / 2, m.hinge + 0.045, s);
+        d.fillStyle = head;
+        rivet(y + o.beadPitch! / 2, m.hinge + 0.045, s);
       }
+      // Without beads: a row along the surface's own spar.
+      if (o.beadPitch === undefined) for (let y = m.y0 + 0.03; y < m.y1 - 0.02; y += 0.032) rivet(y, m.hinge + 0.05, s);
     }
   }
   if (o.tank) {
     const t = o.tank;
-    d.fillStyle = 'rgb(168,92,0)';
+    d.fillStyle = head;
     for (let y = t.y0; y <= t.y1; y += 0.03) for (const xc of [t.xc0, t.xc1]) rivet(y, xc, 1);
   }
-  return { colour: texture(c, true, o.span), detail: texture(d, false, o.span) };
+  return texture(d, false, o.span);
 }
 
-/** Maps of the wing with its flaps and ailerons. */
-export function wingMaps(livery: LiveryDef, wing: WingVisualDef): SurfaceMaps {
-  const s = livery.surfaces!;
+/** The wing with its flaps and ailerons. */
+function wingLayout(s: Surfaces, wing: WingVisualDef): Layout {
   const span = wing.breaks[wing.breaks.length - 1].y;
-  return draw(
-    {
-      span,
-      chord: wing.breaks[0].chord,
-      ribs: s.wingRibs,
-      rows: [0.13, 0.235, 0.31, 0.44, 0.57, 0.665],
-      laps: [0.225, 0.675],
-      moving: wing.bays.filter((b) => b.kind !== 'fixed').map((b) => ({ y0: b.from, y1: b.to, hinge: 1 - (b.chordFraction ?? 0.25) })),
-      tipFrom: span - s.wingTip,
-      tank: s.tank,
-      capWear: wing.fuelCaps,
-    },
-    livery, 2048, 1024, 2048,
-  );
+  return {
+    w: 2048,
+    span,
+    chord: wing.breaks[0].chord,
+    ribs: s.wingRibs,
+    rows: s.wingRows ?? [0.13, 0.235, 0.31, 0.44, 0.57, 0.665],
+    laps: s.wingLaps ?? [0.225, 0.675],
+    moving: wing.bays.filter((b) => b.kind !== 'fixed').map((b) => ({ y0: b.from, y1: b.to, hinge: 1 - (b.chordFraction ?? 0.25) })),
+    tipFrom: span - s.wingTip,
+    tank: s.tank,
+    capWear: wing.fuelCaps,
+    beadPitch: s.beadPitch,
+    rivets: s.rivets,
+  };
 }
 
-/** Maps of the tailplane with its elevators and tabs. */
-export function tailMaps(livery: LiveryDef, tail: TailVisualDef): SurfaceMaps {
-  const s = livery.surfaces!;
+/** The tailplane with its elevators; of a stabilator only the tab moves in the skin. */
+function tailLayout(s: Surfaces, tail: TailVisualDef): Layout {
   const span = tail.h.span / 2;
-  return draw(
-    {
-      span,
-      chord: tail.h.rootChord,
-      ribs: s.tailRibs,
-      rows: [0.16, 0.52],
-      laps: [0.3],
-      moving: [{ y0: tail.h.innerCutY, y1: span - 0.012, hinge: 1 - tail.h.chordFraction }],
-      tipFrom: span - s.tailTip,
-    },
-    livery, 1024, 1024, 1024,
-  );
+  const tab = tail.h.tab;
+  const stabilator = tail.h.kind === 'stabilator';
+  const moving: Moving[] = stabilator
+    ? tab ? [{ y0: tab.y0, y1: tab.y1, hinge: tab.xc, plain: true }] : []
+    : [{ y0: tail.h.innerCutY, y1: span - 0.012, hinge: 1 - tail.h.chordFraction }];
+  return {
+    w: 1024,
+    span,
+    chord: tail.h.rootChord,
+    ribs: s.tailRibs,
+    rows: stabilator ? [0.16, 0.3, 0.62] : [0.16, 0.52],
+    laps: [0.3],
+    moving,
+    tipFrom: span - s.tailTip,
+    beadPitch: s.beadPitch,
+    rivets: s.rivets,
+  };
+}
+
+/** Colour of the wing or the tailplane; its relief does not depend on the paint (paintDetail). */
+export function paintColour(part: 'wing' | 'tail', def: Painted): THREE.CanvasTexture {
+  const s = def.livery.surfaces!;
+  return drawColour(part === 'wing' ? wingLayout(s, def.wing) : tailLayout(s, def.tail), def.livery, 1024);
+}
+
+export function paintDetail(part: 'wing' | 'tail', def: Painted): THREE.CanvasTexture {
+  const s = def.livery.surfaces!;
+  return part === 'wing' ? drawDetail(wingLayout(s, def.wing), 2048) : drawDetail(tailLayout(s, def.tail), 1024);
 }
 
 /** Wheel fairing colour in side projection: u nose to tail, v top to bottom (gear.ts pantGeometry). */

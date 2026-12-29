@@ -653,7 +653,7 @@ const COCKPIT: CockpitDef = {
 const LIVERY: LiveryDef = {
   registration: 'N2438T',
   // White overall, a dark blue side stripe with a light blue line along it (s.12).
-  palette: { base: [240, 240, 236], band: [30, 52, 112], accent: [92, 150, 205] },
+  palette: { base: [226, 227, 224], band: [30, 52, 112], accent: [92, 150, 205] },
   // From the cowling behind the spinner along the side under the window line to the tail, sweeping up toward the
   // fin; its nose end is sheared so that it sweeps.
   stripe: {
@@ -680,6 +680,19 @@ const LIVERY: LiveryDef = {
   // The fin band continues the stripe's sweep: z = bandZ0 + (x - bandX0) * slope; the fin cap in the stripe colour.
   fin: { bandZ0: -1.0, bandX0: -4.2, slope: 0.44, cap: 0.12 },
   // The two-seaters may use the smaller texture.
+  // Blue tips behind the light blue line, white spinner. Plain riveted skins on the moving surfaces too (an ASSUMPTION:
+  // no source found for their stiffening); the rib stations are approximate.
+  surfaces: {
+    wingTip: 0.24,
+    tailTip: 0.16,
+    wingRibs: Array.from({ length: 12 }, (_, i) => 0.72 + i * 0.37),
+    tailRibs: Array.from({ length: 5 }, (_, i) => 0.22 + i * 0.3),
+    seamDarken: 0.45,
+    rivets: 'proud',
+    wingRows: [0.1, 0.25, 0.4, 0.55, 0.7],
+    wingLaps: [0.4],
+    spinner: 'base',
+  },
   texture: { w: 2048, h: 1024 },
 };
 

@@ -25,6 +25,8 @@ export interface SurfaceOptions {
   flip?: boolean;
   /** The contour of station row i where it changes along the span (same number of points in every row). Absent: `contour`. */
   contourAt?(i: number): Pt[];
+  /** Added to the texture's u (m of span): a winglet's own stations go on from the wing's tip. Absent: 0. */
+  u0?: number;
   /** Move the body point (right side, before mirroring) of a vertex of station row i, e.g. onto another body. */
   fit?(i: number, p: FRD): void;
 }
@@ -79,7 +81,7 @@ export function surfaceSpec(pf: Planform, o: SurfaceOptions): GridSpec {
       frd(p.x, p.y * mirror, p.z, out);
     },
     uv(i, j, out) {
-      out.set(o.stations[i], v[j]);
+      out.set((o.u0 ?? 0) + o.stations[i], v[j]);
     },
   };
 }

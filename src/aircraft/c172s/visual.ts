@@ -602,6 +602,9 @@ const LIVERY: LiveryDef = {
     tailRibs: [0.22, 0.55, 0.88, 1.21, 1.5],
     tank: { y0: 0.78, y1: 2.12, xc0: 0.27, xc1: 0.62 },
     seamDarken: 0.45,
+    beadPitch: 0.112,
+    rivets: 'proud',
+    spinner: 'band',
   },
   texture: { w: 4096, h: 2048 },
 };

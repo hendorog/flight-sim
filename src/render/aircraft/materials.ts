@@ -6,7 +6,7 @@ import { C172S_VISUAL } from '../../aircraft/c172s/visual';
 import type { AirframeVisualDef } from './airframe/types';
 import type { FuselageTextures } from './livery';
 import { FIN_HEIGHT, makeFinPlanform, sectionPoint } from './liftingSurface';
-import { fairingMap, tailMaps, wingMaps, type SurfaceMaps } from './surfacePaint';
+import { fairingMap, paintColour, paintDetail } from './surfacePaint';
 
 const srgb = (c: readonly number[]): THREE.Color => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
 
@@ -323,7 +323,7 @@ export class AircraftMaterials {
   /** Roles of their own only with livery.surfaces; otherwise the wing's, the plain and the dark metal materials. */
   readonly tailPaint: THREE.MeshPhysicalMaterial;
   readonly strutPaint: THREE.MeshPhysicalMaterial;
-  readonly spinnerPaint: THREE.MeshPhysicalMaterial;
+  readonly spinnerPaint: THREE.MeshStandardMaterial;
   readonly fairingPaint: THREE.MeshPhysicalMaterial;
   readonly antennaPaint: THREE.MeshStandardMaterial;
   readonly glass: THREE.MeshPhysicalMaterial;
@@ -403,24 +403,21 @@ export class AircraftMaterials {
 
     const scheme = def.livery.surfaces;
     const schemeKey = `${def.id ?? ''}:${JSON.stringify([def.livery.palette, scheme])}`;
-    const surface = (name: string, part: string, make: () => SurfaceMaps): THREE.MeshPhysicalMaterial => {
-      // Both maps are drawn at once; the texture cache holds them one by one.
-      let made: SurfaceMaps | undefined;
-      const maps = (): SurfaceMaps => (made ??= make());
-      const colour = tex(`${part}:colour:${schemeKey}`, () => maps().colour);
-      const relief = tex(`${part}:detail:${schemeKey}`, () => maps().detail);
-      return paint(name, { map: colour, bumpMap: relief, roughnessMap: relief, clearcoatRoughness: 0.05 });
+    const surface = (part: 'wing' | 'tail'): THREE.MeshPhysicalMaterial => {
+      const colour = tex(`${part}:colour:${schemeKey}`, () => paintColour(part, def));
+      // The relief is the same whatever the colours: one map for every palette of a type in the traffic.
+      const relief = tex(`${part}:detail:${def.id ?? ''}:${JSON.stringify(scheme)}`, () => paintDetail(part, def));
+      return paint('wingPaint', { map: colour, bumpMap: relief, roughnessMap: relief, clearcoatRoughness: 0.05 });
     };
-    this.wingPaint = scheme ? surface('wingPaint', 'wing', () => wingMaps(def.livery, def.wing)) : paint('wingPaint', detail ? { color: white, bumpMap: detail, roughnessMap: detail, clearcoat: 0.8, clearcoatRoughness: 0.12 } : { color: white, roughness: 0.3 });
+    this.wingPaint = scheme ? surface('wing') : paint('wingPaint', detail ? { color: white, bumpMap: detail, roughnessMap: detail, clearcoat: 0.8, clearcoatRoughness: 0.12 } : { color: white, roughness: 0.3 });
     this.finPaint = paint('finPaint', detail ? { map: finColour, bumpMap: detail, roughnessMap: detail } : { map: finColour, roughness: 0.3 });
     // The fin texture spans finUvRange metres of u; the detail texture repeats every metre.
     finColour.repeat.set(1 / finUvRange, 1);
     finColour.offset.set(-FIN_UV_H0 / finUvRange, 0);
     this.plainPaint = paint('plainPaint', { color: white, roughness: 0.3 });
     this.navyPaint = paint('navyPaint', { color: srgb(def.livery.palette.band), roughness: 0.3 });
-    this.tailPaint = scheme ? surface('wingPaint', 'tail', () => tailMaps(def.livery, def.tail)) : this.wingPaint;
+    this.tailPaint = scheme ? surface('tail') : this.wingPaint;
     this.strutPaint = scheme ? this.plainPaint : this.wingPaint;
-    this.spinnerPaint = scheme ? this.navyPaint : this.plainPaint;
     this.fairingPaint = scheme ? paint('fairingPaint', { map: tex(`fairing:${schemeKey}`, () => fairingMap(def.livery)), roughness: 0.3 }) : this.plainPaint;
 
     // Glazing: additive reflection over attenuated background (src + dst * (1 - a)) so the Fresnel
@@ -494,6 +491,7 @@ export class AircraftMaterials {
     this.aluminium = new THREE.MeshStandardMaterial({ name: 'aluminium', color: srgb([200, 203, 207]), metalness: 1, roughness: 0.32 });
     this.chrome = new THREE.MeshStandardMaterial({ name: 'chrome', color: srgb([235, 236, 238]), metalness: 1, roughness: 0.08 });
     this.darkMetal = new THREE.MeshStandardMaterial({ name: 'darkMetal', color: srgb([60, 62, 66]), metalness: 0.8, roughness: 0.45 });
+    this.spinnerPaint = scheme?.spinner === 'band' ? this.navyPaint : scheme?.spinner === 'polished' ? this.chrome : this.plainPaint;
     this.antennaPaint = scheme ? this.plainPaint : this.darkMetal;
     this.black = new THREE.MeshStandardMaterial({ name: 'black', color: srgb([10, 10, 11]), roughness: 0.7 });
     this.propFront = new THREE.MeshStandardMaterial({ name: 'propFront', vertexColors: true, metalness: 0.35, roughness: 0.4 });

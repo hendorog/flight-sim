@@ -568,7 +568,7 @@ const COCKPIT: CockpitDef = {
 const LIVERY: LiveryDef = {
   registration: 'N220FS',
   // Always white overall (the structural temperature limit, s.7), a dark blue stripe with a silver line.
-  palette: { base: [244, 244, 240], band: [24, 44, 104], accent: [150, 154, 160] },
+  palette: { base: [229, 230, 227], band: [24, 44, 104], accent: [150, 154, 160] },
   // The stripe starts on the cowl behind the spinner, runs aft under the canopy sill and sweeps up along the boom to
   // the fin; its nose end is sheared so that it sweeps.
   stripe: {
@@ -588,6 +588,8 @@ const LIVERY: LiveryDef = {
   // The stripe sweeps up the fin: z = bandZ0 + (x - bandX0) * slope, no cap under the tailplane.
   fin: { bandZ0: FZ(0.18), bandX0: NX(5.75), slope: 0.85, cap: 0 },
   // The two-seaters may use the smaller texture.
+  // Blue winglets and tailplane tips on a smooth white composite skin (white over the structure: the temperature limit).
+  surfaces: { wingTip: 0.03, tailTip: 0.12, wingRibs: [], tailRibs: [], seamDarken: 0.4, rivets: 'none', spinner: 'base' },
   texture: { w: 2048, h: 1024 },
 };
 
