@@ -154,14 +154,18 @@ export const crownAO =
     return Math.min(1, 0.35 + 0.65 * d) * (0.8 + 0.2 * Math.min(1, p[1] / (c[1] + r[1])));
   };
 
-/** Today's crowns: deeper shade inside and beneath, so light and dark masses show from every side. */
-const deepAO =
-  (c: V3, r: V3) =>
-  (p: V3): number => {
+/**
+ * Today's crowns: somewhat deeper shade inside and beneath, so light and dark masses show from every side. (Deeper still
+ * looks good in a still, but the forest then flickers as the viewer passes over it: measured, stability.mjs.)
+ */
+const deepAO = (c: V3, r: V3): ((p: V3) => number) => {
+  const plain = crownAO(c, r);
+  return (p) => {
     const d = Math.min(1.1, Math.hypot((p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]));
     const h = Math.min(1, Math.max(0, 0.5 + (0.5 * (p[1] - c[1])) / r[1]));
-    return (0.22 + 0.86 * Math.pow(d, 1.6)) * (0.55 + 0.45 * h);
+    return 0.6 * plain(p) + 0.4 * (0.22 + 0.86 * Math.pow(d, 1.6)) * (0.55 + 0.45 * h);
   };
+};
 
 /**
  * A leafy clump: two crossed near-vertical cards and one near-horizontal card through a centre, randomly
@@ -178,11 +182,11 @@ export function clump(b: Builder, c: V3, size: number, rect: Rect, rnd: () => nu
     const l = norm([p[0] - c[0], p[1] - c[1] + 0.2 * size, p[2] - c[2]]);
     return norm([a[0] * 0.45 + l[0] * 0.55, a[1] * 0.45 + l[1] * 0.55, a[2] * 0.45 + l[2] * 0.55]);
   };
-  // Today's trees: boughs each a little lighter or darker than the next, their undersides in deep shade, and the bough's
+  // Today's trees: boughs each a little lighter or darker than the next, their undersides in shade, and the bough's
   // picture mirrored on some, so no two read alike.
   const rich = isPresent();
   const tone = rich ? 0.8 + 0.4 * hash01(c[0] * 71.3 + c[1] * 37.7 + c[2] * 53.1) : 1;
-  const low = rich ? 0.38 : 0.7;
+  const low = rich ? 0.55 : 0.7;
   const ao = (p: V3): number => tone * crownAo(p) * (low + (1 - low) * Math.min(1, Math.max(0, 0.5 + (p[1] - c[1]) / size)));
   for (let k = 0; k < 3; k++) {
     const a = yaw + (k * Math.PI) / 2;
@@ -218,7 +222,7 @@ export function inShell(c: V3, r: V3, r0: number, rnd: () => number): V3 {
 function spruce(lod: number): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(101);
-  b.bark([0, -0.02, 0], [0, 1, 0], 0.014, 0.002, 6, 3, ATLAS.bark, 0.7, 0.25, 0.5);
+  b.bark([0, -0.02, 0], [0, 1, 0], 0.014, 0.002, 6, lod ? 1 : 3, ATLAS.bark, 0.7, 0.25, 0.5);
   const c: V3 = [0, 0.45, 0];
   const r: V3 = [0.22, 0.55, 0.22];
   const normal = crownNormal(c, r);
@@ -270,7 +274,7 @@ function spruce(lod: number): THREE.BufferGeometry {
 function pine(lod: number): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(202);
-  b.bark([0, -0.02, 0], [0.02, 0.9, 0.01], 0.018, 0.006, 6, 4, ATLAS.bark, 1.1, 0.4, 0.4);
+  b.bark([0, -0.02, 0], [0.02, 0.9, 0.01], 0.018, 0.006, 6, lod ? 1 : 4, ATLAS.bark, 1.1, 0.4, 0.4);
   const c: V3 = [0.02, 0.78, 0.01];
   const r: V3 = [0.2, 0.15, 0.2];
   const normal = crownNormal(c, r);
@@ -294,7 +298,7 @@ function broadleaf(seed: number, trunkTop: number, c: V3, r: V3, clumps: number,
   // (Another era's broadleaf keeps the plain bole: its atlas has one bark.)
   const plain = !isPresent();
   if (plain) b.limb([0, -0.02, 0], [0, trunkTop, 0], 0.03, 0.014, 6, ERA_ATLAS.bark, 0.65);
-  else b.bark([0, -0.02, 0], [0, trunkTop, 0], birch ? 0.012 : 0.03, birch ? 0.006 : 0.014, 7, birch ? 4 : 2, birch ? ATLAS.birch : ATLAS.bark, 0.95, 0.3, birch ? 0.25 : 0.55);
+  else b.bark([0, -0.02, 0], [0, trunkTop, 0], birch ? 0.012 : 0.03, birch ? 0.006 : 0.014, lod ? 5 : 7, lod ? 1 : birch ? 4 : 2, birch ? ATLAS.birch : ATLAS.bark, 0.95, 0.3, birch ? 0.25 : 0.55);
   const limbs = birch ? 3 : 5;
   for (let k = 0; k < limbs; k++) {
     const a = (k / limbs) * Math.PI * 2 + rnd();
@@ -330,7 +334,7 @@ const macrocarpa = (lod: number): THREE.BufferGeometry => broadleaf(808, 0.28, [
 function willow(lod: number): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(909);
-  b.bark([0, -0.02, 0], [0.02, 0.32, 0], 0.035, 0.022, 7, 2, ATLAS.bark, 0.85, 0.4, 0.4);
+  b.bark([0, -0.02, 0], [0.02, 0.32, 0], 0.035, 0.022, lod ? 5 : 7, lod ? 1 : 2, ATLAS.bark, 0.85, 0.4, 0.4);
   const c: V3 = [0, 0.58, 0];
   const r: V3 = [0.36, 0.3, 0.36];
   for (let k = 0; k < 4; k++) {
@@ -373,7 +377,7 @@ function willow(lod: number): THREE.BufferGeometry {
 function eucalypt(lod: number): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = mulberry32(1010);
-  b.bark([0, -0.02, 0], [0.015, 0.72, 0.01], 0.017, 0.008, 7, 3, ATLAS.gum, 1, 0.68, 0.4);
+  b.bark([0, -0.02, 0], [0.015, 0.72, 0.01], 0.017, 0.008, lod ? 5 : 7, lod ? 1 : 3, ATLAS.gum, 1, 0.68, 0.4);
   const c: V3 = [0.015, 0.8, 0.01];
   const r: V3 = [0.25, 0.16, 0.25];
   const normal = crownNormal(c, r);

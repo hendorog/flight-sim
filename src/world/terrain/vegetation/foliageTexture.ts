@@ -322,7 +322,56 @@ export function createFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.DataTex
   dilate(d, 0, 0, S, S);
   dilate(d, S, 0, 2 * S, S);
   dilate(d, S, S, 2 * S, 2 * S);
-  return atlasTexture(renderer, d);
+  const tex = atlasTexture(renderer, d);
+  fadedMips(tex);
+  return tex;
+}
+
+/** Contrast left within the foliage tiles at each mip level (the last for all coarser ones). */
+const MIP_CONTRAST = [1, 1, 0.8, 0.55, 0.35];
+
+/**
+ * The atlas's own mip chain: averaged as the GPU would (linear light), but with the foliage tiles' light and dark fading
+ * toward their mean colour level by level. Leaf and tuft contrast is wanted up close; on trees a few dozen pixels tall
+ * (and in the impostors, baked from the coarse levels) it only sparkles as the viewer moves.
+ */
+function fadedMips(tex: THREE.DataTexture): void {
+  const lin = Float32Array.from({ length: 256 }, (_, v) => (v <= 10 ? v / 3294.6 : Math.pow((v / 255 + 0.055) / 1.055, 2.4)));
+  const enc = Uint8Array.from({ length: 4097 }, (_, i) => {
+    const l = i / 4096;
+    return Math.round(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055));
+  });
+  const base = tex.image.data as Uint8Array;
+  let w = 2 * S;
+  let src = new Float32Array(w * w * 4);
+  for (let i = 0; i < src.length; i++) src[i] = i % 4 === 3 ? base[i] : lin[base[i]];
+  const mips: Array<{ data: Uint8Array; width: number; height: number }> = [{ data: base, width: w, height: w }];
+  for (let level = 1; w > 1; level++) {
+    const n = w >> 1;
+    const dst = new Float32Array(n * n * 4);
+    const out = new Uint8Array(n * n * 4);
+    const keep = MIP_CONTRAST[Math.min(level, MIP_CONTRAST.length - 1)];
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const o = (y * n + x) * 4;
+        const i = (2 * y * w + 2 * x) * 4;
+        // v = 0 is the first row: needles above on the left, leaves above on the right, tufts below on the right.
+        const upper = y >= n >> 1;
+        const right = x >= n >> 1;
+        const mean = !upper && !right ? null : upper && right ? FOLIAGE_MEAN.leaves : FOLIAGE_MEAN.needles;
+        for (let c = 0; c < 4; c++) {
+          const v = (src[i + c] + src[i + 4 + c] + src[i + w * 4 + c] + src[i + w * 4 + 4 + c]) / 4;
+          dst[o + c] = v;
+          out[o + c] = c === 3 ? Math.round(v) : enc[Math.round(4096 * Math.min(1, mean ? mean[c] + keep * (v - mean[c]) : v))];
+        }
+      }
+    }
+    mips.push({ data: out, width: n, height: n });
+    src = dst;
+    w = n;
+  }
+  tex.mipmaps = mips as unknown as THREE.DataTexture['mipmaps'];
+  tex.generateMipmaps = false;
 }
 
 function atlasTexture(renderer: THREE.WebGLRenderer, d: Uint8ClampedArray): THREE.DataTexture {
