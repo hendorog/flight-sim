@@ -1,9 +1,13 @@
 // Foliage and bark texture atlas, drawn procedurally with Canvas 2D at start-up (~20 ms).
 //
 //   UV layout (v up):  [0.0-0.5] x [0.5-1.0]  needle spray (conifer branch card; u runs trunk -> tip)
-//                      [0.5-1.0] x [0.5-1.0]  broadleaf cluster (centred card)
-//                      [0.0-0.5] x [0.0-0.5]  dark fissured bark
-//                      [0.5-1.0] x [0.0-0.5]  birch bark
+//                      [0.5-1.0] x [0.5-1.0]  broadleaf bough (centred card)
+//                      [0.0-0.5] x [0.0-0.5]  three strips of bark: fissured, birch, smooth gum
+//                      [0.5-1.0] x [0.0-0.5]  conifer tufts (centred card)
+//
+// The foliage tiles are painted as a tree is lit: tufts with sunlit tops over shaded undersides, and deep shade (opaque,
+// not holes, which would churn as the viewer moves) between them, so a crown keeps its depth however far its texels are
+// averaged. Each tile's mean colour is held (FOLIAGE_MEAN): the terrain's stand-in for distant trees is matched to it.
 //
 // Another era (Deep Time, flora/index.ts) paints its own contents into the same four quadrants (ERA_ATLAS):
 //                      [0.0-0.5] x [0.5-1.0]  scale-leaf spray (araucaria, taxodioid)
@@ -23,15 +27,26 @@ import { isPresent } from '../../era/eraState';
 export const ATLAS = {
   needles: [0.012, 0.515, 0.488, 0.985],
   leaves: [0.515, 0.515, 0.985, 0.985],
-  bark: [0, 0, 0.5, 0.5],
-  birch: [0.5, 0, 1, 0.5],
+  tufts: [0.515, 0.015, 0.985, 0.485],
+  bark: [0.006, 0, 0.189, 0.5],
+  birch: [0.201, 0, 0.336, 0.5],
+  gum: [0.348, 0, 0.494, 0.5],
+} as const;
+
+/**
+ * Mean linear albedo of the opaque texels of each foliage tile: about 6 % over a plain leaf carpet's, which makes up for
+ * the deeper shade in the crowns (treeModels.ts deepAO), so a forest from the air keeps its tone.
+ */
+const FOLIAGE_MEAN = {
+  needles: [0.0186, 0.0418, 0.0165],
+  leaves: [0.0402, 0.0855, 0.0317],
 } as const;
 
 /** The rects of another era's atlas (see the header): the same quadrants, the last split for the palm. */
 export const ERA_ATLAS = {
   needles: ATLAS.needles,
   leaves: ATLAS.leaves,
-  bark: ATLAS.bark,
+  bark: [0, 0, 0.5, 0.5],
   palmFibre: [0.5, 0, 0.599, 0.5],
   // The fan's base (petiole end) at u0, mid-height; its tips at u1. Its texels are about 1 : 1.9 (u : v).
   palmFan: [0.622, 0.012, 0.872, 0.488],
@@ -45,119 +60,240 @@ function srgb(r: number, g: number, b: number): string {
   return `rgb(${e(r)},${e(g)},${e(b)})`;
 }
 
-// Single-leaf albedos (linear): real foliage reflects ~0.08-0.12 in green, half that in red and a third in
-// blue. Crowns come out much darker than this through their own shading and shadowing.
-function needleColour(rnd: () => number, light: number): string {
-  const v = (0.7 + 0.6 * rnd()) * light;
-  return srgb(0.022 * v, 0.05 * v, 0.02 * v);
-}
+type Rnd = () => number;
 
-function drawNeedles(g: CanvasRenderingContext2D, rnd: () => number): void {
-  // A flat spray seen from above: a tapering, slightly ragged envelope densely filled with needles along a
-  // herringbone of side shoots. The core is nearly opaque; needles fringe the edge.
-  const half = (t: number): number => (S * 0.42) * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.1)), 0.7) * (1 - 0.55 * t);
-  g.fillStyle = srgb(0.01, 0.024, 0.01);
+/** An irregular closed blob of radius about r. */
+function blob(g: CanvasRenderingContext2D, rnd: Rnd, x: number, y: number, r: number, squash = 1): void {
+  const n = 11;
   g.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const t = i / 40;
-    g.lineTo(8 + t * (S - 24), S / 2 - half(t) * 0.75);
-  }
-  for (let i = 40; i >= 0; i--) {
-    const t = i / 40;
-    g.lineTo(8 + t * (S - 24), S / 2 + half(t) * 0.75);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const q = r * (0.8 + 0.35 * rnd());
+    g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q * squash);
   }
   g.fill();
-  // Side shoots with needles, light on the upper side of each shoot.
-  g.lineCap = 'round';
-  for (let k = 0; k < 2600; k++) {
-    const t = rnd();
-    const x = 8 + t * (S - 24);
-    const off = (rnd() * 2 - 1) * half(t);
-    const y = S / 2 + off;
-    const a = Math.sign(off || 1) * (0.6 + 0.5 * rnd()) + (rnd() - 0.5) * 0.4;
-    const l = 10 + 12 * rnd();
-    g.strokeStyle = needleColour(rnd, 0.7 + 0.6 * rnd());
-    g.lineWidth = 2.2;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
-    g.stroke();
-  }
-  // Main axis.
-  g.strokeStyle = '#3a2a1a';
-  g.lineWidth = 5;
-  g.beginPath();
-  g.moveTo(4, S / 2);
-  g.lineTo(S * 0.8, S / 2);
-  g.stroke();
 }
 
-function drawLeaves(g: CanvasRenderingContext2D, rnd: () => number): void {
-  g.save();
-  g.translate(S / 2, S / 2);
-  // A cluster of a few overlapping sub-clumps, so the outline is lobed rather than circular.
-  const lobes: Array<[number, number, number]> = [[0, 0, 170]];
-  for (let i = 0; i < 5; i++) {
-    const a = rnd() * Math.PI * 2;
-    lobes.push([Math.cos(a) * 110, Math.sin(a) * 110, 90 + 50 * rnd()]);
+/** Tufts filling a lobed, uneven patch about the tile's centre: [x, y, radius], the upper ones first. */
+function tuftLayout(rnd: Rnd, count: number, r0: number, r1: number): Array<[number, number, number]> {
+  const out: Array<[number, number, number]> = [];
+  for (let i = 0; i < count; i++) {
+    // Sunflower spacing, jittered; the outermost reach unevenly far.
+    const f = Math.sqrt((i + 0.5) / count);
+    const a = i * 2.39996 + (rnd() - 0.5) * 0.7;
+    const r = r0 + (r1 - r0) * rnd();
+    const d = Math.min(f * 215 * (0.85 + 0.3 * rnd()), 246 - r);
+    out.push([Math.cos(a) * d, Math.sin(a) * d, r]);
   }
-  g.strokeStyle = '#3b2c1e';
-  for (let i = 0; i < 7; i++) {
-    const a = -Math.PI / 2 + (rnd() - 0.5) * 2.6;
-    g.lineWidth = 4;
+  return out.sort((p, q) => p[1] - q[1]);
+}
+
+// A shoot of needles: a dark core with needles swept forward off both sides, paler toward the tip.
+function needleShoot(g: CanvasRenderingContext2D, rnd: Rnd, x: number, y: number, a: number, len: number, light: number): void {
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  g.strokeStyle = srgb(0.007 * light, 0.015 * light, 0.007 * light);
+  g.lineWidth = 7;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x + ca * len * 0.9, y + sa * len * 0.9);
+  g.stroke();
+  g.lineWidth = 1.7;
+  const n = Math.max(6, Math.round(len / 1.5));
+  for (let i = 0; i < n; i++) {
+    const t = (i + rnd()) / n;
+    const side = rnd() < 0.5 ? -1 : 1;
+    const b = a + side * (0.5 + 0.45 * rnd()) * (1 - 0.5 * t);
+    const l = (9 + 7 * rnd()) * (1 - 0.35 * t);
+    const v = light * (0.45 + 0.75 * t) * (0.7 + 0.6 * rnd());
+    const px = x + ca * len * t;
+    const py = y + sa * len * t;
+    g.strokeStyle = srgb((0.022 + 0.008 * t) * v, 0.05 * v, 0.02 * v);
     g.beginPath();
-    g.moveTo(0, 80);
-    g.lineTo(Math.cos(a) * 190, 80 + Math.sin(a) * 190);
+    g.moveTo(px, py);
+    g.lineTo(px + Math.cos(b) * l, py + Math.sin(b) * l);
     g.stroke();
   }
-  for (let i = 0; i < 2600; i++) {
-    const [cx, cy, r] = lobes[Math.floor(rnd() * lobes.length)];
-    const rr = r * Math.sqrt(rnd());
-    const a = rnd() * Math.PI * 2;
-    const x = cx + Math.cos(a) * rr;
-    const y = cy + Math.sin(a) * rr;
-    if (Math.hypot(x, y) > 250) continue;
-    // Lit from above: lighter toward the top of the cluster; later leaves (on top) slightly lighter.
-    const light = 0.55 + 0.3 * (-y / 250) + 0.3 * rnd() + 0.25 * (i / 2600);
-    const v = (0.75 + 0.5 * rnd()) * light;
-    // Hue: some leaves yellower, some bluer (age, sun and shade leaves).
-    const hue = rnd();
-    g.fillStyle = srgb((0.026 + 0.016 * hue) * v, 0.08 * v, (0.032 - 0.01 * hue) * v);
-    g.save();
-    g.translate(x, y);
-    g.rotate(rnd() * Math.PI);
-    // A leaf: pointed oval with a slightly lighter half (the midrib catches the light).
-    const lw = 9 + 5 * rnd();
-    const lh = 4.5 + 2.5 * rnd();
-    g.beginPath();
-    g.moveTo(-lw, 0);
-    g.quadraticCurveTo(0, -lh * 1.6, lw, 0);
-    g.quadraticCurveTo(0, lh * 1.6, -lw, 0);
-    g.fill();
-    g.fillStyle = 'rgba(255,255,230,0.07)';
-    g.beginPath();
-    g.moveTo(-lw, 0);
-    g.quadraticCurveTo(0, -lh * 1.6, lw, 0);
-    g.closePath();
-    g.fill();
-    g.restore();
+}
+
+/** A flat branch seen from above: side shoots in a herringbone off the axis, over the shade beneath it. */
+function drawNeedles(g: CanvasRenderingContext2D, rnd: Rnd): void {
+  g.lineCap = 'round';
+  const half = (t: number): number => S * 0.44 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.08 + 0.02)), 0.65) * (1 - 0.5 * t);
+  g.fillStyle = srgb(0.006, 0.014, 0.006);
+  g.beginPath();
+  for (let i = 0; i <= 80; i++) g.lineTo(6 + (i / 80) * (S - 40), S / 2 - half(i / 80) * (0.42 + 0.2 * rnd()));
+  for (let i = 80; i >= 0; i--) g.lineTo(6 + (i / 80) * (S - 40), S / 2 + half(i / 80) * (0.42 + 0.2 * rnd()));
+  g.fill();
+  const pairs = 19;
+  for (let k = 0; k < pairs; k++) {
+    for (const side of [-1, 1]) {
+      const t = (k + 0.2 + 0.5 * rnd()) / pairs;
+      const a = side * (0.75 + 0.3 * rnd()) * (1 - 0.35 * t);
+      const len = Math.min((half(t) / Math.sin(Math.abs(a))) * (0.72 + 0.35 * rnd()), (S - 26 - t * (S - 40)) / Math.cos(a));
+      const x = 6 + t * (S - 40);
+      const light = 0.75 + 0.5 * rnd();
+      needleShoot(g, rnd, x, S / 2, a, len, light);
+      // Twigs off the longer shoots.
+      if (len > 70) {
+        for (const f of [0.35, 0.6]) needleShoot(g, rnd, x + Math.cos(a) * len * f, S / 2 + Math.sin(a) * len * f, a - side * (0.5 + 0.25 * rnd()), len * 0.32, light);
+      }
+    }
+  }
+  needleShoot(g, rnd, 6, S / 2, 0, S - 34, 0.9);
+}
+
+/** Bunches of needles at the ends of a pine's or cypress's twigs, each fanning up and out. */
+function drawTufts(g: CanvasRenderingContext2D, rnd: Rnd): void {
+  g.save();
+  g.translate(S / 2, S / 2);
+  g.lineCap = 'round';
+  const tufts = tuftLayout(rnd, 24, 48, 72);
+  g.fillStyle = srgb(0.006, 0.013, 0.006);
+  for (const [x, y, r] of tufts) blob(g, rnd, x, y, r * 0.8);
+  for (const [x, y, r] of tufts) {
+    const base = 0.7 + 0.5 * rnd();
+    g.fillStyle = srgb(0.007, 0.016, 0.007);
+    blob(g, rnd, x, y + r * 0.2, r * 0.68, 0.8);
+    const shoots = 12;
+    for (let i = 0; i < shoots; i++) {
+      // Downward shoots first (in shade), the upward ones over them.
+      const f = i / (shoots - 1);
+      const a = Math.PI / 2 + (i % 2 === 0 ? 1 : -1) * (0.25 + f * (Math.PI - 0.25)) + (rnd() - 0.5) * 0.25;
+      const up = 0.5 - 0.5 * Math.sin(a);
+      needleShoot(g, rnd, x + Math.cos(a) * r * 0.12, y + Math.sin(a) * r * 0.12, a, r * (0.7 + 0.25 * rnd()), base * (0.4 + 0.95 * up));
+    }
   }
   g.restore();
 }
 
-function drawBark(g: CanvasRenderingContext2D, rnd: () => number, birch: boolean): void {
-  g.fillStyle = birch ? '#d8d4c8' : '#4a3a2c';
-  g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 260; i++) {
-    const x = rnd() * S;
-    const y = rnd() * S;
-    if (birch) {
-      g.fillStyle = `rgba(30,28,25,${0.5 + 0.4 * rnd()})`;
-      g.fillRect(x, y, 10 + 40 * rnd(), 2 + 4 * rnd());
-    } else {
-      g.fillStyle = `rgba(20,14,10,${0.4 + 0.4 * rnd()})`;
-      g.fillRect(x, y, 2 + 3 * rnd(), 20 + 60 * rnd());
+/** A bough of broad leaves: tufts of them, each lit from above and dark below, twigs of leaves breaking its outline. */
+function drawLeaves(g: CanvasRenderingContext2D, rnd: Rnd): void {
+  g.save();
+  g.translate(S / 2, S / 2);
+  const tufts = tuftLayout(rnd, 21, 50, 80);
+  g.fillStyle = srgb(0.009, 0.02, 0.007);
+  for (const [x, y, r] of tufts) blob(g, rnd, x, y, r * 0.72);
+  const leaf = (x: number, y: number, a: number, l: number, w: number): void => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    g.beginPath();
+    g.moveTo(x - c * l, y - s * l);
+    g.quadraticCurveTo(x - s * w, y + c * w, x + c * l, y + s * l);
+    g.quadraticCurveTo(x + s * w, y - c * w, x - c * l, y - s * l);
+    g.fill();
+  };
+  for (const [x, y, r] of tufts) {
+    const base = 0.75 + 0.45 * rnd();
+    const age = rnd();
+    g.fillStyle = srgb(0.008, 0.017, 0.006);
+    blob(g, rnd, x, y + r * 0.25, r * 0.7, 0.8);
+    const n = Math.round(r * r * 0.05);
+    for (let i = 0; i < n; i++) {
+      // From the shaded underside up to the sunlit top.
+      const a = rnd() * Math.PI * 2;
+      const d = Math.sqrt(rnd()) * (rnd() < 0.12 ? 1.12 : 0.95);
+      const h = -Math.sin(a) * d;
+      if (rnd() > 0.5 + 0.9 * (i / n) + 0.6 * h) continue;
+      const px = x + Math.cos(a) * d * r;
+      const py = y + Math.sin(a) * d * r;
+      if (Math.hypot(px, py) > 248) continue;
+      const light = base * (0.3 + 0.95 * Math.max(0, Math.min(1, 0.5 + 0.5 * h))) * (0.6 + 0.5 * (i / n));
+      const v = light * (0.7 + 0.6 * rnd());
+      const hue = 0.6 * age + 0.4 * rnd();
+      g.fillStyle = srgb((0.026 + 0.018 * hue) * v, 0.08 * v, (0.032 - 0.012 * hue) * v);
+      leaf(px, py, a + (rnd() - 0.5) * 2.2, 6.5 + 4 * rnd(), 5 + 2.5 * rnd());
     }
+  }
+  g.restore();
+}
+
+/** Bark strips, w px wide (the way round the trunk) by S (up it). */
+function drawFissuredBark(g: CanvasRenderingContext2D, rnd: Rnd, w: number): void {
+  g.fillStyle = srgb(0.075, 0.06, 0.046);
+  g.fillRect(0, 0, w, S);
+  for (let i = 0; i < 700; i++) {
+    const dark = rnd() < 0.55;
+    const v = dark ? 0.018 + 0.02 * rnd() : 0.1 + 0.07 * rnd();
+    g.strokeStyle = srgb(v, v * 0.84, v * 0.68);
+    g.globalAlpha = 0.75;
+    g.lineWidth = dark ? 1.5 + 2.5 * rnd() : 2 + 3 * rnd();
+    const x = rnd() * w;
+    const y = rnd() * S;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (rnd() - 0.5) * 9, y + 12 + 16 * rnd());
+    g.lineTo(x + (rnd() - 0.5) * 9, y + 30 + 26 * rnd());
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function drawBirchBark(g: CanvasRenderingContext2D, rnd: Rnd, w: number): void {
+  g.fillStyle = srgb(0.38, 0.36, 0.32);
+  g.fillRect(0, 0, w, S);
+  // Weathered bands round the trunk, fine dark lenticels, and the black scars where branches were.
+  for (let i = 0; i < 90; i++) {
+    const v = 0.2 + 0.24 * rnd();
+    g.fillStyle = srgb(v, v * 0.93, v * 0.82);
+    g.globalAlpha = 0.35;
+    g.fillRect(rnd() * w - 30, rnd() * S, 30 + 90 * rnd(), 4 + 16 * rnd());
+  }
+  g.globalAlpha = 0.8;
+  for (let i = 0; i < 230; i++) {
+    g.fillStyle = srgb(0.05, 0.045, 0.04);
+    g.fillRect(rnd() * w - 6, rnd() * S, 5 + 22 * rnd(), 1 + 1.6 * rnd());
+  }
+  for (let i = 0; i < 11; i++) {
+    g.fillStyle = srgb(0.03, 0.027, 0.024);
+    blob(g, rnd, rnd() * w, rnd() * S, 8 + 9 * rnd(), 0.6);
+  }
+  g.globalAlpha = 1;
+}
+
+function drawGumBark(g: CanvasRenderingContext2D, rnd: Rnd, w: number): void {
+  // Smooth, shed in long ribbons: grey, cream and tan streaks up the trunk.
+  g.fillStyle = srgb(0.235, 0.21, 0.175);
+  g.fillRect(0, 0, w, S);
+  for (let i = 0; i < 170; i++) {
+    const v = 0.11 + 0.24 * rnd();
+    const warm = rnd();
+    g.fillStyle = srgb(v, v * (0.94 - 0.14 * warm), v * (0.84 - 0.28 * warm));
+    g.globalAlpha = 0.55;
+    const x = rnd() * w;
+    const y = rnd() * S - 60;
+    const l = 60 + 190 * rnd();
+    const h = 3 + 10 * rnd();
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + h, y + l / 2, x + (rnd() - 0.5) * 10, y + l);
+    g.quadraticCurveTo(x - h, y + l / 2, x, y);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+/** Scale the opaque texels of the tile at canvas pixels (x0, y0) to a mean linear albedo. */
+function holdMean(d: Uint8ClampedArray, x0: number, y0: number, target: readonly number[]): void {
+  const lin = (v: number): number => (v <= 10.31475 ? v / 3294.6 : Math.pow((v / 255 + 0.055) / 1.055, 2.4));
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = y0; y < y0 + S; y++) {
+    for (let x = x0; x < x0 + S; x++) {
+      const i = (y * 2 * S + x) * 4;
+      if (d[i + 3] <= 128) continue;
+      n++;
+      for (let c = 0; c < 3; c++) sum[c] += lin(d[i + c]);
+    }
+  }
+  if (n === 0) return;
+  for (let c = 0; c < 3; c++) {
+    const k = (target[c] * n) / sum[c];
+    const lut = Uint8Array.from({ length: 256 }, (_, v) => {
+      const l = lin(v) * k;
+      return Math.min(255, Math.round(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(Math.min(1, l), 1 / 2.4) - 0.055)));
+    });
+    for (let y = y0; y < y0 + S; y++) for (let x = x0; x < x0 + S; x++) d[(y * 2 * S + x) * 4 + c] = lut[d[(y * 2 * S + x) * 4 + c]];
   }
 }
 
@@ -168,54 +304,24 @@ export function createFoliageAtlas(renderer: THREE.WebGLRenderer): THREE.DataTex
   const rnd = mulberry32(77);
   if (!isPresent()) return eraAtlas(renderer, canvas, g, rnd);
   // Canvas y runs down; the atlas UVs above have v up, so the top half of the canvas is v in [0.5, 1].
-  g.save();
-  drawNeedles(g, rnd);
-  g.translate(S, 0);
-  drawLeaves(g, rnd);
-  g.restore();
-  g.save();
-  g.translate(0, S);
-  drawBark(g, rnd, false);
-  g.translate(S, 0);
-  drawBark(g, rnd, true);
-  g.restore();
+  region(g, 0, 0, S, S, () => drawNeedles(g, rnd));
+  region(g, S, 0, S, S, () => drawLeaves(g, rnd));
+  region(g, S, S, S, S, () => drawTufts(g, rnd));
+  region(g, 0, S, 200, S, () => drawFissuredBark(g, rnd, 200));
+  region(g, 200, S, 150, S, () => drawBirchBark(g, rnd, 150));
+  region(g, 350, S, 162, S, () => drawGumBark(g, rnd, 162));
 
   const img = g.getImageData(0, 0, 2 * S, 2 * S);
   const d = img.data;
+  holdMean(d, 0, 0, FOLIAGE_MEAN.needles);
+  holdMean(d, S, 0, FOLIAGE_MEAN.leaves);
+  holdMean(d, S, S, FOLIAGE_MEAN.needles);
   // Colour dilation per region: transparent texels take the mean colour of the opaque texels of their own
   // quadrant (needles, leaves), so filtering at a card's alpha edge blends toward the foliage colour
   // instead of a bark-tinted average (which drew a dark outline around every crown).
-  for (let qy = 0; qy < 2; qy++) {
-    for (let qx = 0; qx < 2; qx++) {
-      let r = 0;
-      let gg = 0;
-      let b = 0;
-      let n = 0;
-      for (let y = qy * S; y < (qy + 1) * S; y++) {
-        for (let x = qx * S; x < (qx + 1) * S; x++) {
-          const i = (y * 2 * S + x) * 4;
-          if (d[i + 3] > 128) {
-            r += d[i];
-            gg += d[i + 1];
-            b += d[i + 2];
-            n++;
-          }
-        }
-      }
-      if (n === 0) continue;
-      for (let y = qy * S; y < (qy + 1) * S; y++) {
-        for (let x = qx * S; x < (qx + 1) * S; x++) {
-          const i = (y * 2 * S + x) * 4;
-          if (d[i + 3] < 8) {
-            d[i] = r / n;
-            d[i + 1] = gg / n;
-            d[i + 2] = b / n;
-            d[i + 3] = 0;
-          }
-        }
-      }
-    }
-  }
+  dilate(d, 0, 0, S, S);
+  dilate(d, S, 0, 2 * S, S);
+  dilate(d, S, S, 2 * S, 2 * S);
   return atlasTexture(renderer, d);
 }
 
