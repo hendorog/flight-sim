@@ -1091,8 +1091,10 @@ ${isPresent() ? FIELD_CROPS_GLSL : ERA_CROP_MARKS}  // Margins: grass strip at e
   // No hedgerows where no trees may grow (the obstacle-free airfield surroundings): plain margins there.
   float hEnd = 3.5 + 1.5 * sD.b;
   float hedge = bandCover(pc.hedge, 0.5 * (1.5 + hEnd), hEnd - 1.5, edgeFw) * step(0.25, nD.r) * smoothstep(0.97, 0.995, airportBlendAt(tRw)) * (1.0 - townParcel);
-  fieldCol = mix(fieldCol, vec3(0.022, 0.038, 0.014), hedge);
-  // Beyond the impostors' full density the hedgerow trees (placement.ts) thin out and go. Stand in for the
+${isPresent() ? `  // (Rough grass, bramble and shade under the row, not one flat dark strip.)
+  fieldCol = mix(fieldCol, vec3(0.032, 0.054, 0.019) * (1.0 + 0.35 * sD.g), hedge * clamp(0.8 + 0.4 * sD.r, 0.3, 1.0));
+` : `  fieldCol = mix(fieldCol, vec3(0.022, 0.038, 0.014), hedge);
+`}  // Beyond the impostors' full density the hedgerow trees (placement.ts) thin out and go. Stand in for the
   // ones not drawn with a band of crowns: as wide as theirs on the side toward the viewer, and on the far
   // side also covering the strip of ground the row hides at a low view (their mean height, about 6 m, over
   // the tangent of the view's elevation). The far side is where the distance to the hedge grows away from
@@ -1114,7 +1116,7 @@ ${presentText(`  // Shelterbelts (fields.ts; placement.ts plants a row of tall t
   // footing of shade and litter under the row, and far away, where the row thins out, a band of crowns standing in
   // for it as for the hedges, its far side covering the ground a row about 12 m tall hides.
   float beltOk = smoothstep(0.97, 0.995, airportBlendAt(tRw)) * (1.0 - townParcel);
-  fieldCol = mix(fieldCol, vec3(0.02, 0.034, 0.013), bandCover(pc.shelter, 2.5, 1.5, edgeFw) * beltOk);
+  fieldCol = mix(fieldCol, vec3(0.030, 0.046, 0.019) * (1.0 + 0.3 * sD.g), bandCover(pc.shelter, 2.5, 1.5, edgeFw) * beltOk);
   float beltMiss = (1.0 - tKeepOpen) * tFarForest * beltOk;
   float bx = dFdx(pc.shelter);
   float by = dFdy(pc.shelter);

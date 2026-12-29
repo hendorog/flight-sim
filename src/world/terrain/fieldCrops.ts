@@ -152,7 +152,7 @@ export const FIELD_CROPS_GLSL = /* glsl */ `
       crop *= 1.0 + 0.2 * keep * cos(ph) * even;
       farmSlope += (turned ? rowDir : acrossDir) * sin(ph) * 0.9 * keep * even;
     }
-    if (kind == ${KIND.maize}) crop = mix(crop, vec3(0.040, 0.085, 0.026) * (1.0 + 0.15 * fine.a), clamp(0.4 + 0.12 * broad + 0.1 * damp + 0.8 * rowLines(rc.x, 0.75, 0.15, rFwX), 0.0, 1.0));
+    if (kind == ${KIND.maize}) crop = mix(crop, vec3(0.040, 0.085, 0.026) * (1.0 + 0.15 * fine.a), clamp(0.4 + 0.12 * broad + 0.1 * damp + 0.5 * rowLines(rc.x, 0.75, 0.15, max(rFwX, 0.12)), 0.0, 1.0));
   }
   if (grass) {
     // Rank tufts round dung and in damp spots, bitten turf between.

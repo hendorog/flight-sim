@@ -121,10 +121,10 @@ float treeThin(float keep) {
 `;
 
 // Foliage is a rough, porous scatterer: much weaker grazing-angle Fresnel than a smooth dielectric.
-const FOLIAGE_SPECULAR = '#include <lights_physical_fragment>\nmaterial.specularF90 = 0.15;\nmaterial.specularColorBlended *= 0.4;';
+export const FOLIAGE_SPECULAR = '#include <lights_physical_fragment>\nmaterial.specularF90 = 0.15;\nmaterial.specularColorBlended *= 0.4;';
 // Sky light on foliage: the diffuse irradiance from the environment only. The specular environment lookup
 // (two cube-map fetches per fragment, on many layers of foliage) adds nothing visible to rough leaves.
-const FOLIAGE_IBL = /* glsl */ `
+export const FOLIAGE_IBL = /* glsl */ `
 #if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
 iblIrradiance += getIBLIrradiance( geometryNormal );
 #endif
@@ -132,7 +132,7 @@ iblIrradiance += getIBLIrradiance( geometryNormal );
 // A crown's outline is ragged and its leaves translucent, so it does not darken toward the silhouette like a
 // solid sphere: lean the shading normal toward the viewer (view space +z) and up, which keeps sunlit and
 // shaded sides but removes the dark outline ring.
-const FOLIAGE_NORMAL = 'normal = normalize(normal + vec3(0.0, 0.0, 0.55) + 0.25 * (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);';
+export const FOLIAGE_NORMAL = 'normal = normalize(normal + vec3(0.0, 0.0, 0.55) + 0.25 * (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);';
 
 /**
  * Logarithmic depth written from the vertex stage instead of per fragment. three's log depth writes

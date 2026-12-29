@@ -479,7 +479,7 @@ export const SPECIES_TINT: ReadonlyArray<V3> = [
   [0.92, 0.95, 0.95], // oak
   [1.08, 1.12, 0.92], // birch: light, yellow-green
   [1.04, 1.1, 0.8], // poplar: bright yellow-green
-  [0.62, 0.74, 0.72], // macrocarpa: very dark, blue-black green
+  [1.05, 1.15, 0.92], // macrocarpa: dark green, about 0.6 of an oak's brightness (blue-black rows read as walls from the air)
   [1.16, 1.2, 0.78], // willow: pale yellow-green
   [0.98, 0.98, 1.1], // eucalypt: grey-blue green
 ];
