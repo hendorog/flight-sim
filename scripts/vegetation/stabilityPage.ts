@@ -133,7 +133,7 @@ export async function run(cfg: Cfg): Promise<{ g1: number[]; gN: number[]; share
  * Filmstrip: `points` screen positions (0..1, of the last frame) followed in the world through the flight, one row
  * each, one column every `every` frames, each crop `size` px of the frame enlarged `zoom` times.
  */
-export async function strip(cfg: Cfg & { every: number; points: number[][]; size: number; zoom: number }): Promise<{ png: string; counts: number[][] }> {
+export async function strip(cfg: Cfg & { every: number; points: number[][]; trees?: number; size: number; zoom: number }): Promise<{ png: string; counts: number[][]; dist: number[][] }> {
   const sim = (window as any).__sim, post = sim.post, r: THREE.WebGLRenderer = sim.ctx.renderer, cam: THREE.PerspectiveCamera = sim.ctx.camera, v = sim.systems.terrain.vegetation;
   const gl = r.getContext() as WebGL2RenderingContext, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
   if (!zRT || zRT.width !== w || zRT.height !== h) zRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, depthBuffer: false });
@@ -163,10 +163,28 @@ export async function strip(cfg: Cfg & { every: number; points: number[][]; size
       return out;
     };
   });
+  // The open-country trees that fade in last (highest ranks) and stay in the picture throughout.
+  if (cfg.trees) {
+    const cand: { p: THREE.Vector3; r: number }[] = [];
+    const inView = (p: THREE.Vector3): boolean => shots.every((f) => { const q = p.clone().applyMatrix4(f.vp); return q.z < 1 && Math.abs(q.x) < 0.88 && Math.abs(q.y) < 0.85; });
+    for (const c of v.cells.values()) {
+      if (!c.data) continue;
+      const a = c.data.instances;
+      for (let i = 0; i < c.data.openCount; i++) {
+        const q = new THREE.Vector3(a[i * 6], a[i * 6 + 1], -a[i * 6 + 2]);
+        if (q.distanceTo(cam.position) < 650 && a[i * 6 + 3] > 7 && inView(q)) cand.push({ p: q, r: a[i * 6 + 5] % 1 });
+      }
+    }
+    cand.sort((x, y) => y.r - x.r);
+    pts = [];
+    for (const c of cand) if (pts.length < cfg.trees && pts.every((p) => p.distanceTo(c.p) > 40)) pts.push(c.p);
+  }
   const s = cfg.size * cfg.zoom, c = document.createElement('canvas'); c.width = s * shots.length; c.height = s * pts.length;
   const c2 = c.getContext('2d')!; c2.imageSmoothingEnabled = false;
   pts.forEach((p, j) => shots.forEach((f, i) => { const q = p.clone().applyMatrix4(f.vp); const x = (q.x * 0.5 + 0.5) * w - cfg.size / 2, y = (0.5 - q.y * 0.5) * h - cfg.size / 2; c2.drawImage(f.c, Math.round(x), Math.round(y), cfg.size, cfg.size, i * s, j * s, s - 2, s - 2); }));
-  return { png: c.toDataURL('image/png'), counts };
+  // Each point's depth in each shot, m.
+  const dist = pts.map((p) => shots.map((f) => Math.round(new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(f.vp).w)));
+  return { png: c.toDataURL('image/png'), counts, dist };
 }
 
 /** Per-frame state around a sudden change: mean luminance and dark-pixel share of the frame, tiles drawn, cascades. */

@@ -4,7 +4,7 @@
 // against the map's cleared depth (0), painting huge straight-edged false shadows on the ground.
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { SunShadows } from '../../src/render/sky/SunShadows';
+import { cascadeReach, SunShadows } from '../../src/render/sky/SunShadows';
 
 /** GLSL cascade test from the patched chunk, evaluated on the CPU. */
 function selectsCascade(z: number, xy: THREE.Vector2): boolean {
@@ -62,5 +62,19 @@ describe('SunShadows cascade selection', () => {
       const c = shadowCoord(lights[0], reversed, near);
       expect(selectsCascade(c.z, new THREE.Vector2(c.x, c.y))).toBe(true);
     }
+  });
+});
+
+describe('ground cascade reach', () => {
+  const high = { splits: [6, 40, 300, 2500, 12000], ground: 2 };
+  it('keeps its reach near the ground, grows with height, and stays inside the next cascade', () => {
+    expect(cascadeReach(high, 2, 0)).toBe(300);
+    expect(cascadeReach(high, 2, 100)).toBe(300);
+    expect(cascadeReach(high, 2, 270)).toBeGreaterThanOrEqual(2.2 * 270);
+    expect(cascadeReach(high, 2, 5000)).toBe(1250);
+    expect(cascadeReach(high, 1, 5000)).toBe(40);
+  });
+  it('holds still between steps', () => {
+    expect(cascadeReach(high, 2, 300)).toBe(cascadeReach(high, 2, 310));
   });
 });

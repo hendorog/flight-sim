@@ -78,11 +78,12 @@ const LATTICE = 16;
  * 0.5, and the forest's edge trees, within EDGE_REACH of land where it drops below that). They are the ones
  * seen against fields and sky; a forest's interior is seen as a canopy, which the terrain's canopy shell
  * stands in for. The impostors thin out by rank with distance: scaling the rank keeps these to
- * (1 / OPEN_RANK)^(2/3), about 2.5 times, the distance of interior trees (they are about a quarter of all
- * trees), and they keep their meshes further (VegetationSystem nearOpen). The terrain's stand-in for the
- * ones not drawn follows the same law (terrainMaterial.ts).
+ * (1 / OPEN_RANK)^(2/3), about 8.5 times, the distance of interior trees: on high all are there by 1.3 km, the first of
+ * them fading in at 2.1 km, where a tree is a few pixels. (At 2.5 times they and their shadows arrived between 600 and
+ * 400 m, in the middle of the chase view.) They are about a quarter of all trees, and they keep their meshes further
+ * (VegetationSystem nearOpen). The terrain's stand-in for the ones not drawn follows the same law (terrainMaterial.ts).
  */
-export const OPEN_RANK = 0.25;
+export const OPEN_RANK = 0.04;
 /** A forest tree within this distance of land under forest density 0.5 is an edge tree (OPEN_RANK), m. */
 const EDGE_REACH = 25;
 /** Lattice samples beyond the cell on each side, for the edge test. */

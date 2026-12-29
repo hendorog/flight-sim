@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import type { QualityLevel, SimContext } from '../../../core/context';
 import type { WorkerPool } from '../workerPool';
+import { shadowMapSize } from '../../../render/sky/SunShadows';
 import { createFoliageAtlas } from './foliageTexture';
 import { bakeImpostors, type ImpostorAtlas } from './impostors';
 import { BUCKETS, SPECIES_COUNT, TREE_STRIDE, type TreeCellData } from './placement';
@@ -84,11 +85,11 @@ const FAR_REBUILD_INTERVAL_MS = 200;
 /** Most impostor instances written per frame: 192 KB of buffer upload. */
 const FAR_UPLOAD_BUDGET = 8192;
 /**
- * Impostor list capacity, as a multiple of the budget. The ranges fit the budget over unbroken forest, but edge and
- * hedgerow trees thin out much later: over mixed country (the final approach at the home field) the list wanted
- * 1.1 times the budget, was cut off there, and its farthest cells came and went whole.
+ * Impostor list capacity, as a multiple of the budget. The ranges fit the budget over unbroken forest; edge and hedgerow
+ * trees come on top and are drawn much further out (OPEN_RANK): on the final approach at the home field the list wants
+ * 2.1 times the budget. A list cut off at its capacity shows as whole cells of trees coming and going.
  */
-const FAR_CAPACITY = 1.5;
+const FAR_CAPACITY = 3;
 
 interface Cell {
   cx: number;
@@ -184,6 +185,7 @@ export class VegetationSystem {
     uDensityRange: { value: 500 },
     uViewPos: { value: new THREE.Vector3() },
     uShadowRange: { value: 100 },
+    uShadowMapSize: { value: 2048 },
     uLodFade: { value: new THREE.Vector2(60, 75) },
     uForestFar: { value: new THREE.Vector2(1125, 1500) },
     uNearOpen: { value: new THREE.Vector2(158, 180) },
@@ -317,6 +319,7 @@ export class VegetationSystem {
         m.needsUpdate = true;
       }
     }
+    this.uniforms.uShadowMapSize.value = shadowMapSize(q);
     const spacingChanged = p.spacing !== this.preset.spacing;
     this.preset = p;
     this.applyRanges();

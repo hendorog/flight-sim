@@ -32,6 +32,8 @@ export interface TreeUniforms {
   uViewPos: { value: THREE.Vector3 };
   /** Near trees cast shadows only within this distance of the viewer, m. */
   uShadowRange: { value: number };
+  /** Width of the sun's shadow maps, texels. */
+  uShadowMapSize: { value: number };
   /** Distances over which the full tree meshes (LOD 0) hand over to the reduced ones (LOD 1), m. */
   uLodFade: { value: THREE.Vector2 };
   /** Distances over which the impostors of forest trees fade out (z, w of uFade: of open trees), m. */
@@ -81,6 +83,7 @@ uniform vec2 uNearOpen;
 uniform float uDensityRange;
 uniform vec3 uViewPos;
 uniform float uShadowRange;
+uniform float uShadowMapSize;
 uniform vec3 uSpeciesTint[${SPECIES_COUNT}];
 varying float vFade;
 varying vec3 vTint;
@@ -587,7 +590,7 @@ export function createImpostorDepthMaterial(albedo: THREE.Texture, uniforms: Tre
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${IMPOSTOR_SHADOW_FRAGMENT}`)
       .replace('#include <logdepthbuf_fragment>', '');
   };
-  mat.customProgramCacheKey = () => 'tree-impostor-depth-v12';
+  mat.customProgramCacheKey = () => 'tree-impostor-depth-v13';
   return mat;
 }
 
@@ -625,6 +628,12 @@ if (tH > 0.0 && sunCascade && distance(treeBase(), uViewPos) > uShadowRange) {
     // cut neighbouring crowns that reach into it with straight-edged shadows, and shade its own front half.
     // (Not displaced by the baked depth either: that shades the canopy shell between the crowns nearly black, and the
     // holes churn as the aircraft moves. Tried: the chase view changed half as much again.)
+    // The ground looks its shadow up from a point raised by the map's biases (SunShadows.ts: 1.2 texels along its
+    // normal, half a texel toward the light). Raise the caster as much, so its shadow is the same in every cascade: in
+    // the coarse ones the lift, 3 m and more, swallowed most of a small tree's shadow, which then grew out of the
+    // ground as the finer cascade reached it.
+    float texel = 2.0 / (projectionMatrix[0][0] * uShadowMapSize);
+    centre += vec3(0.0, 1.2 * texel, 0.0) + d * (0.5 * texel);
     transformed = centre + (right * position.x * treeWidth() + up * position.y) * R - d * (0.7 * R + (1.0 - thin) * tH / max(d.y, 0.15));
     vImpUv = position.xy * 0.5 + 0.5;
     vSpecies = treeSpecies();

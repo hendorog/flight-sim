@@ -40,6 +40,10 @@ const VARIANTS = {
   noshell: '() => { const a = v.applyRanges.bind(v); v.applyRanges = () => { a(); v.forestFade.set(1e6, 2e6); }; v.applyRanges(); return () => { delete v.applyRanges; v.applyRanges(); }; }',
 // The sun's cascades: none casting; the 300 m split moved out to 700 m.
   noshadow: '() => { const L = sky.shadows.lights, k = sky.shadows.update.bind(sky.shadows); sky.shadows.update = (c, d, col) => k(c, d, col, 0); return () => { delete sky.shadows.update; }; }',
+  // Reference shadows: one 8192 map over everything in the middle distance.
+  sharp: '() => { const S = sky.shadows, o = S.config, u = v.uniforms.uShadowMapSize; S.config = { ...o, splits: [6, 40, 700, 2500, 12000], ground: undefined }; const L = S.lights[2]; L.shadow.mapSize.set(8192, 8192); L.shadow.map?.dispose(); L.shadow.map = null; return () => { S.config = o; L.shadow.mapSize.set(o.mapSize, o.mapSize); L.shadow.map?.dispose(); L.shadow.map = null; }; }',
+  // The ground cascade at its fixed reach.
+  fixedreach: '() => { const S = sky.shadows, o = S.config; S.config = { ...o, ground: undefined }; return () => { S.config = o; }; }',
   split700: '() => { const c = sky.shadows.config, o = c.splits; c.splits = [6, 40, 700, 2500, 12000]; return () => { c.splits = o; }; }',
 };
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
@@ -87,8 +91,9 @@ try {
     if (E.COST === '1') Object.assign(cfg, { cost: true });
     // TRACE=1: per-frame state, and the frames either side of any sudden change in the share of dark pixels.
     if (E.TRACE === '1') Object.assign(cfg, { trace: true });
+    // TREES=n: follow the n open-country trees that fade in last instead of screen points.
     // STRIP=1: filmstrips of single trees followed through STRIP_FRAMES of flight (stabilityPage.ts strip).
-    if (E.STRIP === '1') Object.assign(cfg, { strip: true, frames: +(E.FRAMES ?? 160), every: +(E.EVERY ?? 20), size: +(E.SIZE ?? 96), zoom: 2, points: JSON.parse(E.POINTS ?? '[[0.35,0.55],[0.6,0.6],[0.5,0.75],[0.7,0.85]]') });
+    if (E.STRIP === '1') Object.assign(cfg, { strip: true, frames: +(E.FRAMES ?? 160), every: +(E.EVERY ?? 20), size: +(E.SIZE ?? 96), zoom: 2, trees: +(E.TREES ?? 0), points: JSON.parse(E.POINTS ?? '[[0.35,0.55],[0.6,0.6],[0.5,0.75],[0.7,0.85]]') });
     for (const name of only.split(',')) {
       const r = await p.evaluate(async ([src, cfg]) => {
         const sim = window.__sim, post = sim.post, v = sim.systems.terrain.vegetation, sky = sim.systems.sky;
@@ -108,6 +113,7 @@ try {
       }
       if (cfg.strip) {
         console.log(view, name, 'frame,impostors,near:', r.counts.map((c) => c.join('/')).join(' '));
+        console.log('depths', JSON.stringify(r.dist));
         writeFileSync(`${outPrefix}-${view}-${name}-strip.png`, Buffer.from(r.png.split(',')[1], 'base64'));
         continue;
       }
