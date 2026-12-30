@@ -41,6 +41,18 @@ vec3 scotopicCompensate(vec3 c, float lum, float maxGain) {
 }
 `;
 
+/**
+ * Highlight roll-off by day. The sky round a low sun is 4-6 EV over middle grey across some 30 degrees, and the curve
+ * below reaches display white 3.7 EV over it: the glow, the horizon and the hills under it burnt out to one flat white
+ * patch. Above diffuse white (HIGHLIGHT_KNEE_EV, 0.9) the luminance is eased toward a ceiling HIGHLIGHT_ROLL_EV
+ * higher, just under the clip, starting at slope 1 (no crease), the colour scaled as one so the glow keeps its gold.
+ */
+const HIGHLIGHT_KNEE_EV = 2.3;
+const HIGHLIGHT_ROLL_EV = 1.35;
+/** Where the local cut begins, EV over the adapted grey: diffuse white, and lower facing a low sun. */
+const CUT_FROM_EV = 2.3;
+const CUT_FROM_GLOW_EV = 1.1;
+
 export const TONEMAP_FRAG = /* glsl */ `
 ${EXPOSURE_GLSL}
 ${SCOTOPIC_GLSL}
@@ -58,6 +70,8 @@ uniform vec3 uWhiteBalance;
 uniform sampler2D tDepth;
 uniform float uOutsideGain;
 uniform vec2 uCabinCut;
+uniform float uSunGlow;         // 1 facing a low sun by day: bright regions are held back from a lower level
+uniform float uHighlightRoll;   // 1 by day, 0 at night (lamps, the Moon and planets keep their looks)
 uniform mat4 uCabinFromView;
 varying vec2 vUv;
 ${LOCAL_EXPOSURE_GLSL}
@@ -191,8 +205,18 @@ void main() {
   // Local adaptation around the global exposure (see LocalExposure.ts).
   float logAdapted = texture2D(tExposure, vec2(0.5)).r;
   // The cabin at night holds back more of what the lamps light over white (uCabinCut, PostPipeline CABIN_CUT).
-  float ev = localExposureEV(log2(max(lum / lumGain, 1e-9)), logAdapted, mix(uCabinCut, uLocal.wz, outside));
-  c = agx(c * (sceneExposure() * exp2(ev)));
+  // Facing a low sun the cut begins below white, so the glow falls from a white core through gold to the blue instead
+  // of filling a third of the sky with one bright tone. One level for the whole frame: a level that varied with the
+  // angle from the sun drew a ring round it.
+  float ev = localExposureEV(log2(max(lum / lumGain, 1e-9)), logAdapted, mix(uCabinCut, uLocal.wz, outside), mix(${CUT_FROM_EV.toFixed(2)}, ${CUT_FROM_GLOW_EV.toFixed(2)}, uSunGlow));
+  c *= sceneExposure() * exp2(ev);
+  float over = log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6) / 0.18) - ${HIGHLIGHT_KNEE_EV.toFixed(2)};
+  if (over > 0.0) {
+    // The brightest core goes white, as film and the eye do, so the sun's disc does not stand out of it as a dot.
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uHighlightRoll * smoothstep(1.2, 3.2, over));
+    c *= exp2(uHighlightRoll * (${HIGHLIGHT_ROLL_EV.toFixed(2)} * (1.0 - exp(-over / ${HIGHLIGHT_ROLL_EV.toFixed(2)})) - over));
+  }
+  c = agx(c);
   c = srgbEncode(c);
   // Triangular dither of +-1 LSB breaks up banding in dark gradients (sky, fog).
   vec2 p = gl_FragCoord.xy;
