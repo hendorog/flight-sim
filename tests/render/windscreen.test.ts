@@ -79,6 +79,12 @@ describe('windscreen water', () => {
       expect(w.airShare).toBeGreaterThan(0.1);
       expect(w.runSpeedMs).toBeGreaterThan(0.04);
     }
+    // More power, then more airspeed, always drives the fine drops faster (C172S: idle, full power, 28 m/s, cruise).
+    const c172 = [at(0.5, 267, 1.93), at(0.5, 2100, 1.93), at(28, 1700, 1.93), at(60, 900, 1.93)].map((w) => w.grainSpeedMs);
+    report('grain speed', { idle: c172[0], full: c172[1], roll: c172[2], cruise: c172[3] });
+    expect(c172[1]).toBeGreaterThan(2 * c172[0]);
+    expect(c172[2]).toBeGreaterThan(c172[1]);
+    expect(c172[3]).toBeGreaterThan(c172[2]);
     expect(at(0.5, 0, 1.93).airShare).toBe(0);
     expect(at(18, 1900, 1.93).airShare).toBeGreaterThan(at(18, 0, 1.93).airShare);
     expect(propWashMs(20, -500, 1.93, 1.225)).toBe(20);

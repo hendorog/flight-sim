@@ -149,7 +149,7 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     `SLUSH_BLOW_FLYING_S` 4 s at speed; hail strikes per m^2 and s as two parts, the number density times the mean
     stone's fall speed and times the airspeed. Layers on hashed grids on the glass:
     - fine drops, which make the look: about 1 mm across by the hundred, four layers that sit, creep or slide with the
-      airflow (few slide at speed, where they would only flicker). Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
+      airflow (the sliding ones faster with more air over the glass, `grainSpeedMs`, held below `GRAIN_TOP_MS` 0.3 m/s). Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
       ground and hardly show against the sky (after the owner's video of a C172 landing in rain);
     - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
       slipstream to the sliding fine drops and a few beads driven with them; sitting drops stay in the aerodynamic

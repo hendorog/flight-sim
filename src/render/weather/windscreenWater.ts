@@ -22,7 +22,10 @@
 //              strike is drawn as a white splash for HAIL_SPLASH_S, stretched along the airflow at speed, and then a
 //              wet spot for the rest of HAIL_WET_S
 //   runSpeedMs speed of the moving drops along the glass: RUN_PARKED_MS (gravity) to RUN_PER_TAS x the air speed over the glass x sqrt(airShare)
-//   phases     the moving drops' offset along the glass, m, kept below RUN_WRAP_M (the shader's pattern repeats there)
+//   grainSpeedMs speed of the fine sliding drops: v / (1 + v / GRAIN_TOP_MS) with v = runSpeedMs, so more air always
+//              drives them faster but the eye can still follow them at speed
+//   phases     the moving drops' offset along the glass, m, kept below RUN_WRAP_M (fine drops:
+//              GRAIN_WRAP_M), where the shader's pattern repeats
 // Every constant is unconfirmed: look values set for this model, not measured.
 
 import type { PrecipType } from '../../core/types';
@@ -52,6 +55,7 @@ export const HAIL_SPLASH_S = 0.08;
 export const HAIL_WET_S = 1.2;
 export const RUN_PARKED_MS = 0.03;
 export const RUN_PER_TAS = 0.02;
+export const GRAIN_TOP_MS = 0.3;
 /** Below this the state counts as dry (and is set to 0). */
 export const DRY_EPS = 1e-3;
 /**
@@ -60,6 +64,8 @@ export const DRY_EPS = 1e-3;
  */
 export const RUN_CELL_M = 0.016;
 export const RUN_WRAP_M = RUN_CELL_M * 256;
+/** The same for the fine drops: 512 cells of RUN_CELL_M. */
+export const GRAIN_WRAP_M = RUN_WRAP_M * 2;
 
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -103,6 +109,9 @@ export class WindscreenWater {
   runSpeedMs = RUN_PARKED_MS;
   /** Offset of the moving drops along the glass, m (0 .. RUN_WRAP_M). */
   runPhaseM = 0;
+  /** Speed, m/s, and offset, m (0 .. GRAIN_WRAP_M), of the fine sliding drops. */
+  grainSpeedMs = 0;
+  grainPhaseM = 0;
   /** Seconds of glass time (summed dt), for the shader's drop and splash life cycles; wraps at 4096 s. */
   time = 0;
 
@@ -123,6 +132,8 @@ export class WindscreenWater {
     if (!(dt > 0)) return;
     this.time = (this.time + dt) % 4096;
     this.runPhaseM = (this.runPhaseM + this.runSpeedMs * dt) % RUN_WRAP_M;
+    this.grainSpeedMs = this.runSpeedMs / (1 + this.runSpeedMs / GRAIN_TOP_MS);
+    this.grainPhaseM = (this.grainPhaseM + this.grainSpeedMs * dt) % GRAIN_WRAP_M;
     const liquid = w.type === 'rain' || w.type === 'drizzle' ? Math.max(0, w.rateMmH) : 0;
     const wetEq = liquid / (liquid + WET_HALF_MMH);
     const dry = DRY_TAU_PARKED_S + (DRY_TAU_FLYING_S - DRY_TAU_PARKED_S) * a;
@@ -152,6 +163,7 @@ export class WindscreenWater {
   reset(): void {
     this.wetness = this.intensity = this.snow = this.slush = this.hailPerM2s = this.hailFallPerM2s = this.hailAirPerM2s = 0;
     this.runPhaseM = 0;
+    this.grainPhaseM = 0;
   }
 }
 

@@ -12,7 +12,7 @@
 // cell read per layer:
 //   fine drops the look of a wet windscreen (owner's video of a C172 landing in rain, 2026-12-30): drops about 1 mm
 //              across by the hundred, four layers in the airflow chart, two that sit and creep and two that slide
-//              with the phase (from an idling engine's slipstream on; few at speed, where they would only flicker). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
+//              with the phase (from an idling engine's slipstream on, faster with more air: grainSpeedMs). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
 //              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
 //              pixel, so the grain does not shimmer
 //   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
@@ -77,7 +77,7 @@ import { Atmosphere } from '../sky/Atmosphere';
 import { FullscreenPass, passMaterial } from '../post/FullscreenPass';
 import { cameraStormsAt, cameraStormsOf } from './stormSelection';
 import { stormOverheadTau } from './stormShade';
-import { HAIL_SPLASH_S, HAIL_WET_S, RUN_WRAP_M, WindscreenWater, propWashMs, type GlassWeather } from './windscreenWater';
+import { GRAIN_WRAP_M, HAIL_SPLASH_S, HAIL_WET_S, RUN_WRAP_M, WindscreenWater, propWashMs, type GlassWeather } from './windscreenWater';
 import type { WeatherEffectContext } from './index';
 
 /** Life of a sitting drop before its site is drawn again, s. */
@@ -164,6 +164,7 @@ uniform float uHailSize;      // splash radius, m
 uniform float uSlush;
 uniform float uTime;
 uniform float uRunPhase;
+uniform float uGrainPhase;
 uniform vec3 uAmbient;
 uniform vec3 uSun;
 uniform int uCracks;
@@ -281,7 +282,7 @@ void impacts(vec2 qa, vec2 cell, float life, float rMax, uint layer, float p, fl
 // not shimmer. push: how far along the flow it creeps within its cell in its life.
 float fine = 0.0;
 float fineKey = 0.0;
-void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float pxM) {
+void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float stretch, float pxM) {
   vec2 g = qc / cell;
   float ci = floor(g.x);
   g.y += hash4(ivec2(int(ci), 3), layer, 0u).x;
@@ -295,7 +296,7 @@ void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float 
   vec2 f = vec2(fract(g.x), fract(g.y));
   vec2 ctr = vec2(0.2 + 0.6 * e.z, 0.2 + 0.6 * mix(e.w, 0.4 * e.w + 0.6 * age * age, push));
   vec2 d = chartM((f - ctr) * cell);
-  d.y /= 1.0 + 1.3 * uAirShare * h.y;
+  d.y /= 1.0 + stretch * uAirShare * h.y;
   float rp = r * pxM;
   float ep = max(rp, 0.75);
   float a = min(1.0, rp * rp / (ep * ep));
@@ -514,16 +515,16 @@ void main() {
     // Patchy, not evenly strewn.
     float many = uWet * (0.3 + 0.9 * sqrt(uRain)) * (0.85 + 0.35 * sin(qa.x * 31.0 + 3.0 * sin(qa.y * 17.0)) * sin(qa.y * 23.0 + 2.0 * sin(qa.x * 13.0)));
     float live = mix(7.0, 4.0, uAirShare);
-    // Sliding drops: at speed they would cross many pixels a frame and only flicker, so few are left.
-    float sliding = smoothstep(0.0, 0.15, uAirShare) * mix(1.0, 0.08, smoothstep(0.3, 0.8, uAirShare));
+    // Sliding drops are the most of them from an idling engine's slipstream up to full speed.
+    float sliding = smoothstep(0.0, 0.15, uAirShare);
     float sit = 1.0 - 0.8 * sliding;
-    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many * sit, 0.0009, live, uAirShare, pxM);
-    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many * sit, 0.0012, 1.4 * live, uAirShare, pxM);
+    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many * sit, 0.0009, live, uAirShare, 1.3, pxM);
+    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many * sit, 0.0012, 1.4 * live, uAirShare, 1.3, pxM);
     if (sliding > 0.0) {
-      fineDrops(vec2(qa.x + 0.47, qa.y - uRunPhase), vec2(0.0055, ${(RUN_WRAP_M / 512).toFixed(6)}), 23u, 1.1 * many * sliding, 0.0013, 2.0 * live, 0.0, pxM);
-      fineDrops(vec2(qa.x + 0.19, qa.y - 0.6 * uRunPhase), vec2(0.0042, ${(RUN_WRAP_M * 0.6 / 512).toFixed(8)}), 25u, 1.1 * many * sliding, 0.0011, 2.0 * live, 0.0, pxM);
+      fineDrops(vec2(qa.x + 0.47, qa.y - uGrainPhase), vec2(0.0042, ${(GRAIN_WRAP_M / 512).toFixed(8)}), 23u, 1.3 * many * sliding, 0.0012, 2.0 * live, 0.0, 2.2, pxM);
+      fineDrops(vec2(qa.x + 0.19, qa.y - 0.6 * uGrainPhase), vec2(0.0034, ${(GRAIN_WRAP_M * 0.6 / 512).toFixed(8)}), 25u, 1.3 * many * sliding, 0.001, 2.0 * live, 0.0, 1.6, pxM);
       // A few larger beads among them.
-      beads(vec2(qa.x + 0.61, qa.y - uRunPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding, pxM);
+      beads(vec2(qa.x + 0.61, qa.y - uGrainPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding * (1.0 - 0.8 * uAirShare), pxM);
     }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
     float hit = uWet * mix(0.35, 1.0, uAirShare);
@@ -883,6 +884,7 @@ export class WindscreenOverlay implements SceneEffect {
       uHailSize: { value: 0.01 },
       uTime: { value: 0 },
       uRunPhase: { value: 0 },
+      uGrainPhase: { value: 0 },
       uAmbient: { value: this.ambient },
       uSun: { value: this.sun },
       uCracks: { value: 0 },
@@ -1090,6 +1092,7 @@ export class WindscreenOverlay implements SceneEffect {
     u.uHailSize.value = Math.max(0.004, 0.0006 * Math.max(p.hailMaxMm, 5));
     u.uTime.value = w.time;
     u.uRunPhase.value = w.runPhaseM;
+    u.uGrainPhase.value = w.grainPhaseM;
     this.updateLight(renderer, ctx);
     this.updateCracks(ctx.weatherFx?.damage, root);
   }
