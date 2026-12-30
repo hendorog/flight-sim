@@ -117,6 +117,8 @@ export const STREAM_OUTWARD = 0.4;
 /** Density of the small beads that stay on the glass at speed. */
 /** Share of the view hidden by the stuck drops too small to draw one by one, at full rain. */
 export const MIST_VEIL = 0.2;
+/** How strongly the stuck drops show against the view, times that of a streaming drop (0.8: owner's flight test, 20 % less bright). */
+export const STUCK_SHOW = 0.8;
 export const BEAD_FLYING_SHARE = 0.05;
 /** Scene within this depth behind the glass is the airframe holding it: no water drawn over it or shown through drops, m. */
 export const BACKING_M = 0.15;
@@ -565,6 +567,7 @@ void main() {
     stuck(qg + 0.41, 0.0034, 23u, 0.95 * fall, 0.0016, pxM);
     mist = fall;
     setChart(gBa, gAa, Nw);
+    fine *= ${STUCK_SHOW.toFixed(2)};
     if (stream > fine) { fine = stream; fineKey = streamKey; }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
     float hit = uWet * mix(0.35, 0.15, uAirShare);

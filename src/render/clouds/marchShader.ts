@@ -639,8 +639,8 @@ void main() {
   L = L * hz.a + hz.rgb * (1.0 - T);
 
   // Volumetric 3D sub-cloud rain and snow curtains (patchy showers and synoptic frontal rainbands).
-  // Marched only when uRainB.w > 0.5 (skipped at zero cost in fair weather and uniform legacy presets).
-  if (uRainB.w > 0.5) {
+  // Marched only when uRainB.w > 0 (skipped at zero cost in fair weather and uniform legacy presets).
+  if (uRainB.w > 0.0) {
     float curtainTop = uFrontA.w > 0.5 ? max(uFrontB.z, 2200.0) + 600.0 : uLayer.x + 350.0;
     vec2 rInt = belowInterval(curtainTop, camY, dir.y, k);
     rInt = vec2(max(rInt.x, uNearClip), min(rInt.y, min(tEnd, 45000.0)));
@@ -669,7 +669,8 @@ void main() {
           vec3 sunR = lightBase * (ph * exp(-tauSun) + msR);
           vec3 sideSky = mix(uHazeColor, sideGrey, 0.65 * (1.0 - pc.y)) * 0.24;
           vec3 ambR = skyAmb * (0.82 / (1.0 + 0.14 * pc.z)) + sideSky + uGroundRadiance * 0.30;
-          vec3 Sr = (sunR + ambR) * mix(0.56, 0.88, pc.y);
+          // Under a closed deck the rain takes the light of the haze it hangs in, as uniform rain does.
+          vec3 Sr = mix((sunR + ambR) * mix(0.56, 0.88, pc.y), uHazeColor, uDeckHaze);
           float Trs = exp(-pc.x * dsr);
           float ar = Tr * (1.0 - Trs);
           Lr += Sr * ar;

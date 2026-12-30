@@ -15,7 +15,7 @@
 
 import { clamp, smoothstep } from '../../core/math';
 import type { PrecipType, WeatherSettings } from '../../core/types';
-import { frontOf, precipExtinctionPerM, precipOf, precipPatchyOf, type Precip } from '../../core/weatherFields';
+import { frontOf, precipExtinctionPerM, patchyHazeShare, precipOf, precipPatchyOf, type Precip } from '../../core/weatherFields';
 import { windAloftAt, type WindNE } from './windsAloft';
 import { emptyFrontSample, frontalSnowShare, sampleFrontAt, type FrontSample } from './weatherFront';
 
@@ -84,6 +84,12 @@ export function showerThresholdForCover(cover: number): number {
   // cover 0.1 -> thr 0.90 (tiny isolated showers); cover 0.5 -> thr 0.64 (~24% rain area); cover 1.0 -> thr 0.28 (~74% banded rain).
   return 0.96 - 0.68 * Math.pow(clamp(cover, 0, 1), 0.85);
 }
+
+/**
+ * Peak rate of a shower's core over the set rate: 1.75 for separate showers, falling to 1.05 as the cover closes, where
+ * the rain is a sheet and the set rate is what falls.
+ */
+export const showerPeakForCover = (cover: number): number => 1.75 - 0.7 * smoothstep(0.6, 0.95, cover);
 
 export interface RainDrift {
   driftX: number;
@@ -210,8 +216,7 @@ export function spatialPrecipAt(w: WeatherSettings, t: number, north: number, ea
       const rimVirga = Math.max(0, cloudEnv - core) * virgaVert * 0.35;
       // Evaporative fade on thin fringes far below high bases; dense cores reach the ground intact.
       const evap = 1 - 0.3 * (1 - core) * (1 - cn) * Math.min(1, below / 1800);
-      // Peak shower core reaches ~1.75x nominal rate so area-integrated rainfall stays rich and distinct.
-      showerRate = p.rateMmH * (1.75 * core * (0.72 + 0.56 * cn) + rimVirga) * evap * vertTop;
+      showerRate = p.rateMmH * (showerPeakForCover(localCover) * core * (0.72 + 0.56 * cn) + rimVirga) * evap * vertTop;
     } else {
       // Uniform stratiform setting combined with a front: still vanishes above the cloud top and in post-frontal clearings!
       const coverGate = smoothstep(0.2, 0.65, localCover);
@@ -272,7 +277,9 @@ export function writeRainUniforms(
   const snowFlag = p.type === 'snow' ? 1 : p.type === 'drizzle' ? 0.3 : 0;
   // Curtain march runs for patchy showers and fronts (where distant shafts have crisp visible boundaries in clear air!).
   // Pure uniform overcast without patchy/front uses global effectiveVisibilityM as before, preserving legacy renders.
-  const marchCurtains = patchy || frontActive ? 1 : 0;
+  // Under an overcast the general haze already holds a share of the shower rain (patchyHazeShare): the curtains carry the rest,
+  // so that the two add up to the rain's extinction once.
+  const marchCurtains = patchy && !frontActive ? 1 - patchyHazeShare(w) : patchy || frontActive ? 1 : 0;
   uRainB.set(p.rateMmH, snowFlag, patchy ? 1 : 0, marchCurtains);
 }
 
@@ -286,7 +293,7 @@ const u32 = (v: number): string => `${v >>> 0}u`;
  */
 export const RAIN_FIELD_GLSL = /* glsl */ `
 uniform vec4 uRainA;   // xy: rain drift offset (m), zw: sub-cloud shear slant per m below base
-uniform vec4 uRainB;   // x: precipRateMmH, y: snowFlag (1 snow, 0.3 drizzle, 0 rain), z: patchyOn, w: marchCurtainsOn
+uniform vec4 uRainB;   // x: precipRateMmH, y: snowFlag (1 snow, 0.3 drizzle, 0 rain), z: patchyOn, w: curtains' share of the rain's extinction, 0 = no march
 
 float rfHash(ivec2 c, uint seed) {
   uint h = (uint(c.x) * 0x27d4eb2du) ^ (uint(c.y) * 0x165667b1u) ^ seed;
@@ -370,7 +377,7 @@ vec3 precipCurtainAt(vec3 p, float baseDeck) {
         float core = smoothstep(thr, min(0.98, thr + 0.22), pot + 0.05 * (2.0 * cn - 1.0));
         float rimVirga = max(0.0, env - core) * virgaVert * 0.35;
         float evap = 1.0 - 0.3 * (1.0 - core) * (1.0 - cn) * min(1.0, below / 1800.0);
-        showerRate = uRainB.x * (1.75 * core * (0.72 + 0.56 * cn) + rimVirga) * evap * vertTop;
+        showerRate = uRainB.x * ((1.75 - 0.7 * smoothstep(0.6, 0.95, localCover)) * core * (0.72 + 0.56 * cn) + rimVirga) * evap * vertTop;
       }
     } else if (uFrontA.w > 0.5) {
       showerRate = uRainB.x * smoothstep(0.2, 0.65, localCover) * vertTop;
@@ -389,11 +396,12 @@ vec3 precipCurtainAt(vec3 p, float baseDeck) {
   if (totalRate <= 0.02) return vec3(0.0);
 
   float snowShare = frontalRate >= showerRate && uFrontA.w > 0.5 ? uFrontC.w : step(0.8, uRainB.y);
-  // Koschmieder optical extinction fit (weatherFields.ts: rain 0.25 R^0.63 /km, snow 1.3 R^0.8 /km), boosted slightly
-  // for distant curtain readability so shower shafts read clearly across 10-35 km valleys.
-  float rainExt = 0.00032 * pow(totalRate, 0.63);
-  float snowExt = 0.00135 * pow(totalRate, 0.80);
-  float sigma = mix(rainExt, snowExt, snowShare);
+  // Koschmieder optical extinction fit (weatherFields.ts: rain 0.25 R^0.63 /km, snow 1.3 R^0.8 /km), raised
+  // for separate showers so that their shafts read clearly across 10-35 km valleys, not in a closed sheet of rain.
+  float sheet = smoothstep(0.6, 0.95, localCover);
+  float rainExt = mix(0.00032, 0.00025, sheet) * pow(totalRate, 0.63);
+  float snowExt = mix(0.00135, 0.0013, sheet) * pow(totalRate, 0.80);
+  float sigma = mix(rainExt, snowExt, snowShare) * uRainB.w;
   float colTau = clamp(depth * 0.012 * (0.6 + 0.6 * clamp(totalRate / 12.0, 0.0, 1.0)), 1.5, 18.0);
   return vec3(sigma, snowShare, colTau);
 }

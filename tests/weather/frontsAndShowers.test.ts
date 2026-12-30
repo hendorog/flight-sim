@@ -1,12 +1,13 @@
 // Cloud-coupled patchy precipitation (`rainField.ts`, `localPrecipAt`) and synoptic weather fronts
 // (`weatherFront.ts`, `WindField`, `createEnvironment`, `CloudModel`, `catchmentFlow`).
 
+import { Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEG, KT } from '../../src/core/math';
 import { defaultWeather, type SurfaceType, type WeatherSettings } from '../../src/core/types';
-import { effectiveVisibilityM, frontOf, frontPositionAt } from '../../src/core/weatherFields';
+import { effectiveVisibilityM, frontOf, frontPositionAt, precipExtinctionPerM } from '../../src/core/weatherFields';
 import { createEnvironment, type TerrainProvider } from '../../src/physics/environment';
-import { spatialPrecipAt } from '../../src/physics/weather/rainField';
+import { spatialPrecipAt, writeRainUniforms } from '../../src/physics/weather/rainField';
 import { emptyLocalPrecip, localPrecipAt } from '../../src/physics/weather/stormPrecip';
 import { emptyFrontSample, sampleFrontAt } from '../../src/physics/weather/weatherFront';
 import { CloudModel, extendedLayerTopM } from '../../src/render/clouds/cloudModel';
@@ -86,6 +87,27 @@ describe('cloud-coupled patchy precipitation', () => {
     }
     expect(drySpread).toBeGreaterThan(5);
     expect(wetSpread).toBe(0);
+  });
+
+  it('rains at about the set rate under an overcast, and counts the extinction once between the haze and the curtains', () => {
+    const w = applyWeatherPreset(defaultWeather(), weatherPresetById('rain')!);
+    const sp = { type: 'none' as const, rateMmH: 0, extinctionPerM: 0, cloudEnvelope: 0 };
+    const rates: number[] = [];
+    for (let n = -12_000; n <= 12_000; n += 500) for (let e = -12_000; e <= 12_000; e += 500) {
+      spatialPrecipAt(w, 0, n, e, 5, sp);
+      if (sp.rateMmH > 0.1) rates.push(sp.rateMmH);
+    }
+    rates.sort((a, b) => a - b);
+    const set = w.precipRateMmH!;
+    console.log(`[rain preset] set=${set} median=${rates[rates.length >> 1].toFixed(2)} max=${rates[rates.length - 1].toFixed(2)}`);
+    expect(rates[rates.length >> 1]).toBeGreaterThan(0.7 * set);
+    expect(rates[rates.length - 1]).toBeLessThan(1.4 * set);
+
+    const b = new Vector4();
+    writeRainUniforms(w, 0, false, new Vector4(), b);
+    const haze = 3.912 / effectiveVisibilityM(w) - 3.912 / w.visibilityM;
+    const full = precipExtinctionPerM('rain', set);
+    expect(haze + b.w * full).toBeCloseTo(full, 9);
   });
 });
 

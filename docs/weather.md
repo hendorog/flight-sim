@@ -150,7 +150,7 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     stone's fall speed and times the airspeed. Layers on hashed grids on the glass:
     - stuck drops, the mist on the glass: rain splatters into small drops by the thousand that never move. Each shows a wide
       view of the scene above it (most) or below, so they are bright grains over trees and ground and hardly show
-      against the sky; those too small to draw are a thin veil (`MIST_VEIL` 0.2 at full rain) of the low sky's light;
+      against the sky (`STUCK_SHOW` 0.8 of a streaming drop's contrast); those too small to draw are a thin veil (`MIST_VEIL` 0.2 at full rain) of the low sky's light;
     - streams: a drop above the critical radius `critRadiusM` (`CRIT_AT_10_M` 1.2 mm at 10 m/s over the glass, falling as
       1/V within `CRIT_RANGE_M` 0.7 to 4 mm) runs up the glass, takes up the drops in its path and grows, and does not
       stop before the edge. Its track stays in place, clear and a little darker, and fills again with new splatter.
@@ -309,6 +309,10 @@ conditions), `windsAloft undefined` (derived winds aloft), `mountainWaves 1`. It
 the cloud-top rule of the absent default; with `midCover 0` no sheet is drawn.
 
 `precipExtinctionPerM` uses power laws in the rate R, 1/km: rain 0.25·R^0.63, drizzle 1.5·R^0.5, snow 1.3·R^0.8.
+Patchy rain: the peak of a shower is 1.75 times the set rate for separate showers and 1.05 times under a closed cover
+(`showerPeakForCover`), so 4 mm/h under an overcast is about 4 mm/h at the aircraft. The general haze carries
+`patchyHazeShare` (up to 0.45, above 0.9 cover) of the extinction and the rain curtains the rest, and under a closed deck the
+curtains take the haze's light: patchy and uniform rain of a rate then give about the same view.
 Unconfirmed: no source has been checked for these coefficients.
 
 `CLOUD_TYPE_PROFILES` (unconfirmed tuning values; read by `src/render/clouds/cloudModel.ts`):
