@@ -28,13 +28,16 @@
 import type { PrecipType } from '../../core/types';
 import { hailFallSpeed, hailMeanMm, hailNumberDensity } from '../../physics/weather/hail';
 
-export const AIR_SHARE_LO_MS = 8;
-export const AIR_SHARE_HI_MS = 30;
+/** Air speed over the glass below which drops cling to it, and above which the air drives all the water, m/s. No idling
+ * engine reaches the first (propWashMs at idle: C172 7, C208 12, PC-12 16 at most). */
+export const AIR_SHARE_LO_MS = 17;
+export const AIR_SHARE_HI_MS = 34;
 export const WET_HALF_MMH = 1.5;
 export const RAIN_HALF_MMH = 12;
 export const WET_TAU_S = 4;
-/** Share of the ideal slipstream speed that reaches the windscreen (the cowling and the swirl take the rest). */
-export const WASH_AT_GLASS = 0.8;
+/** Share of the far slipstream's added speed at the windscreen: half of it is there at the disc, the rest builds up
+ * behind, and the cowling shields the glass. */
+export const WASH_AT_GLASS = 0.6;
 /** Unconfirmed: a value for a windscreen drying in still air, not measured. */
 export const DRY_TAU_PARKED_S = 600;
 export const DRY_TAU_FLYING_S = 6;

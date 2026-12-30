@@ -95,15 +95,15 @@ export const CRACK_CORE_M: readonly [number, number] = [0.003, 0.006];
 export const STREAM_COL_M = 0.022;
 export const STREAM_WIDTH_M = 0.004;
 /** How far a rivulet's edge displaces the view behind it, m on the glass. */
-export const RILL_BEND_M = 0.012;
+export const RILL_BEND_M = 0.007;
 /** Runner cells: across and along the glass, m (RUN_WRAP_M is a whole number of them), and a runner's radius, m. */
 export const RUNNER_COL_M = 0.026;
 export const RUNNER_CELL_M = RUN_WRAP_M / 16;
 export const RUNNER_R_M = 0.0032;
 /** Greatest displacement of the view by the water sheet in the heaviest rain at speed, m on the glass. */
-export const SHEET_BEND_M = 0.022;
+export const SHEET_BEND_M = 0.0035;
 /** Length over which the water at speed smears the view along the airflow, m on the glass: thin and heavy rain. */
-export const SMEAR_M: readonly [number, number] = [0.003, 0.016];
+export const SMEAR_M: readonly [number, number] = [0.001, 0.004];
 /** Share of the direction away from the glazing's centre line added to the airflow in the hail's frame. */
 export const STREAM_OUTWARD = 0.4;
 /** Density of the small beads that stay on the glass at speed. */
@@ -502,7 +502,7 @@ void main() {
       vec3 n2 = noiseG(vec2(qs.x * 130.0 + 7.3, qs.y * ${(112 / RUN_WRAP_M).toFixed(8)}), 112, 17u);
       vec2 slope = n1.yz + 0.5 * n2.yz;
       sheetBend = (slope.x * ax + slope.y * ay) * sheet * ${SHEET_BEND_M.toFixed(4)};
-      sheetShade = sheet * 0.24 * slope.x;
+      sheetShade = sheet * 0.07 * slope.x;
       smear = ay * uAirShare * uWet * mix(${SMEAR_M[0].toFixed(4)}, ${SMEAR_M[1].toFixed(4)}, uRain);
     }
   }

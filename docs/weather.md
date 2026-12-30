@@ -139,8 +139,8 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     places everything at the glass's position in the aircraft frame. A hidden airframe (the fixed-panel view) has no
     visible glazing, and the overlay then draws nothing. State, from the precipitation at the aircraft
     (`ctx.weatherFx.precip`; at the camera where it is absent) and the air speed over the glass (the true airspeed or,
-    behind a single nose propeller, its momentum-theory slipstream, `propWashMs`, `WASH_AT_GLASS` 0.8 of what it adds):
-    the airflow share smoothstep(`AIR_SHARE_LO_MS` 8, `AIR_SHARE_HI_MS` 30 m/s, that speed); the rain intensity, which
+    behind a single nose propeller, its momentum-theory slipstream, `propWashMs`, `WASH_AT_GLASS` 0.6 of what it adds):
+    the airflow share smoothstep(`AIR_SHARE_LO_MS` 17, `AIR_SHARE_HI_MS` 34 m/s, that speed; an idling engine stays below it); the rain intensity, which
     moves toward rate / (rate + `RAIN_HALF_MMH` 12 mm/h) and sets the impacts, the runners, the rivulets and the sheet; the wetness, which moves toward rate / (rate +
     `WET_HALF_MMH` 1.5 mm/h) with `WET_TAU_S` 4 s in rain or drizzle and dries with a time constant of
     `DRY_TAU_PARKED_S` 600 s parked (unconfirmed) to `DRY_TAU_FLYING_S` 6 s at speed; snow toward rate / (rate +
@@ -158,8 +158,8 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     - impacts in three sizes: a drop lands with an opening crown and at speed is driven up the glass into a tail;
     - rivulets at speed: two layers of water threads 0.12 to 0.42 m long, moving at `RUN_PER_TAS` 0.02 x the air speed
       along wandering paths, drawn as cylinder lenses;
-    - a running sheet of water at speed: noise whose slope bends the view (up to `SHEET_BEND_M` 22 mm on the glass) and
-      shades it, with a smear along the flow (`SMEAR_M` 3 to 16 mm), which draws lights out into streaks at night.
+    - a running sheet of water at speed: noise whose slope bends the view (up to `SHEET_BEND_M` 3.5 mm on the glass) and
+      shades it, with a smear along the flow (`SMEAR_M` 1 to 4 mm).
       The water lies in two charts, single-valued over the canopy: fall lines from a vertical axis, and streamlines from a
       fore-and-aft axis below the sill (up and outward on a windscreen, aft along the side windows). Nothing is drawn
       where the airframe stands within `BACKING_M` 0.15 m behind the glass;
