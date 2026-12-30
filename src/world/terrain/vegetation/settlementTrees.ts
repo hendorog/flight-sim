@@ -93,9 +93,11 @@ function townTrees(plan: TownPlan): SettlementTree[] {
     return [dn * ca + de * sa, -dn * sa + de * ca];
   };
   const cars = plan.cars.map((c) => local(c.north, c.east));
-  // Clear of the carriageways (half width 3.5 m) and of the lamp posts at 4.5 m.
+  // Within the town's woodland margin (career/sites.ts and the woods count on nothing of the town's beyond it),
+  // clear of the carriageways (half width 3.5 m) and of the lamp posts at 4.5 m.
   const clear = (n: number, e: number, crown: number): boolean => {
     const [x, y] = local(n, e);
+    if (Math.hypot(x, y) > plan.radius + TOWN_WOOD_MARGIN) return false;
     const free = 4.7 + 0.35 * crown;
     for (const s of plan.streets) {
       const across = s.axis === 0 ? x : y, along = s.axis === 0 ? y : x;
@@ -153,6 +155,7 @@ function villageTrees(vi: number): SettlementTree[] {
   const r = rng(seeded(7300 + vi));
   const { n: jn, e: je } = plan.junction;
   const clear = (n: number, e: number, crown: number): boolean =>
+    Math.hypot(n - v.north, e - v.east) < v.radius + VILLAGE_WOOD_MARGIN &&
     plan.lamps.every((l) => Math.hypot(n - l.n, e - l.e) > 1.5 + 0.35 * crown) &&
     plan.lanes.every(({ head }) => !head || (segmentDistance(n, e, jn, je, head.n, head.e) > 4.7 + 0.35 * crown && Math.hypot(n - head.n, e - head.e) > HEAD_RADIUS + 1 + 0.35 * crown));
   const { trees, add } = planter(plan.parts, r, clear);
@@ -184,8 +187,7 @@ export function settlementTrees(e0: number, n0: number, size: number): Settlemen
   const take = (list: SettlementTree[]): void => {
     for (const t of list) if (t.east >= e0 && t.east < e0 + size && t.north >= n0 && t.north < n0 + size) out.push(t);
   };
-  // The blocks reach a little past the radius at the corners of the grid.
-  if (site && reaches(site, site.radius * 1.5 + TOWN_WOOD_MARGIN)) {
+  if (site && reaches(site, site.radius + TOWN_WOOD_MARGIN)) {
     const plan = currentTownPlan();
     if (plan) take((cache.town ??= townTrees(plan)));
   }

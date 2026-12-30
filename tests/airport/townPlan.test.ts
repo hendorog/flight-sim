@@ -67,8 +67,8 @@ describe('the settlements’ shared layout', () => {
       painted++;
       const x = ((i + 0.5) / size) * 2 * half - half, y = ((j + 0.5) / size) * 2 * half - half;
       const p = plan.toNE(x, y);
-      // A painted piece is judged at its middle: allow for its half size.
-      if (nearAirport(p.n, p.e, 135)) wrong++;
+      // A painted piece (up to 12 m) is judged at its middle: allow for its half size.
+      if ([[8, 0], [-8, 0], [0, 8], [0, -8]].every(([n, e]) => nearAirport(p.n + n, p.e + e, 135))) wrong++;
       if (!plan.blocks.some((b) => b.use !== 0 && x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2)) wrong++;
     }
     expect(painted / (size * size)).toBeGreaterThan(0.1);

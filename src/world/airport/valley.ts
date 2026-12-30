@@ -18,6 +18,7 @@ import { SCENE_UNITS_PER_LUX } from '../../core/context';
 import { computeBiome, coverShape, makeBiome, makeCoverShape } from '../terrain/biome';
 import { hydrology, makeSample, sampleTerrain, terrainHeight } from '../terrain/heightfield';
 import { onRoadVerge, regionalRoads, ROAD_HALF_WIDTH, ROAD_KIND_SEALED, villageSites } from '../terrain/roads';
+import { OPEN_TREE_KEEP, OPEN_TREES_MISSING_GLSL } from '../terrain/vegetation/openTrees';
 import { buildBridges } from './bridges';
 
 /** Street-pool illuminance uniform at full night (scene units), used to normalise the night switch-on. */
@@ -626,6 +627,12 @@ function gableGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * Garden trees hide part of a house seen from afar; where the trees thin out with distance the house takes their
+ * colour by the same share, so the town keeps its tone as they come and go.
+ */
+const AMONG_TREES = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.024, 0.045, 0.016), 0.5 * vGarden * openTreesMissing(length(vViewPosition)));';
+
 /** Unit hipped roof on the same footprint and height as the gable prism, its ridge shortened by HIP_INSET at both ends. */
 const HIP_INSET = 0.34;
 function hipGeometry(): THREE.BufferGeometry {
@@ -648,12 +655,23 @@ function buildingMeshes(placed: Part[], heightAt: HeightFn, shared: SharedUnifor
   const info = new Float32Array(n * 3);
   const wallMat = windowedWallMaterial(shared, glow);
   const roofMat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
+  roofMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uOpenTreeKeep = OPEN_TREE_KEEP;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGarden;\nvarying float vGarden;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGarden = aGarden;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vGarden;\n${OPEN_TREES_MISSING_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${AMONG_TREES}`);
+  };
+  roofMat.customProgramCacheKey = () => 'airport-valley-roofs';
   const poleMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.6 });
   const walls = new THREE.InstancedMesh(wallGeo, wallMat, n);
   const nHip = placed.filter((b) => b.roof?.shape === 'hip').length;
   const roofs = new THREE.InstancedMesh(gableGeometry(), roofMat, n - nHip);
   const hips = new THREE.InstancedMesh(hipGeometry(), roofMat, Math.max(nHip, 1));
-  const flat = new Float32Array(n * 3);
+  const flat = new Float32Array(n * 4);
+  const gardens = { gable: new Float32Array(Math.max(n, 1)), hip: new Float32Array(Math.max(n, 1)) };
   const col = new THREE.Color();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let nr = 0, nh = 0;
@@ -671,19 +689,23 @@ function buildingMeshes(placed: Part[], heightAt: HeightFn, shared: SharedUnifor
     m.compose(base, q, s.set(b.d, b.h + sink, b.w));
     walls.setMatrixAt(i, m);
     walls.setColorAt(i, col.set(b.color));
-    col.set(b.flat ?? b.color).toArray(flat, i * 3);
+    col.set(b.flat ?? b.color).toArray(flat, i * 4);
+    flat[i * 4 + 3] = b.garden ? 1 : 0;
     info.set([sink, b.windows ? 1 : 0, (i * 0.6180339) % 1], i * 3);
     if (b.roof) {
       m.compose(base.clone().setY(base.y + b.h + sink), q, s.set(b.d + 0.7, b.roof.h, b.w + 0.7));
       const hip = b.roof.shape === 'hip';
       const mesh = hip ? hips : roofs, k = hip ? nh++ : nr++;
+      gardens[b.roof.shape][k] = b.garden ? 1 : 0;
       mesh.setMatrixAt(k, m);
       mesh.setColorAt(k, col.set(b.roof.color));
     }
   });
   roofs.count = nr;
   hips.count = nh;
-  wallGeo.setAttribute('aFlat', new THREE.InstancedBufferAttribute(flat, 3));
+  wallGeo.setAttribute('aFlat', new THREE.InstancedBufferAttribute(flat, 4));
+  roofs.geometry.setAttribute('aGarden', new THREE.InstancedBufferAttribute(gardens.gable, 1));
+  hips.geometry.setAttribute('aGarden', new THREE.InstancedBufferAttribute(gardens.hip, 1));
   wallGeo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 3));
   for (const im of [walls, roofs, hips]) {
     im.castShadow = im.receiveShadow = true;
@@ -701,9 +723,10 @@ function windowedWallMaterial(shared: SharedUniforms, glow: GlowMap | null): THR
   const glowU = glow ? glowUniforms(glow, shared) : null;
   wallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = shared.uNight;
+    shader.uniforms.uOpenTreeKeep = OPEN_TREE_KEEP;
     if (glowU) Object.assign(shader.uniforms, glowU);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nattribute vec3 aFlat;\nvarying vec3 vFlat;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nattribute vec4 aFlat;\nvarying vec3 vFlat;\nvarying float vGarden;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -713,11 +736,12 @@ function windowedWallMaterial(shared: SharedUniforms, glow: GlowMap | null): THR
         float horiz = abs(normal.x) > 0.5 ? position.z * sc.z : position.x * sc.x;
         vFacade = vec3(horiz, position.y * sc.y - aInfo.x, abs(normal.y) < 0.5 ? aInfo.y : 0.0);
         vSeed = aInfo.z;
-        vFlat = aFlat;
+        vFlat = aFlat.rgb;
+        vGarden = aFlat.a;
         vTop = step(0.5, normal.y);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec3 vFlat;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;\n${glow ? GLOW_PARS : ''}
+      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec3 vFlat;\nvarying float vGarden;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;\n${glow ? GLOW_PARS : ''}${OPEN_TREES_MISSING_GLSL}
 float hashW(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace(
         '#include <color_fragment>',
@@ -733,7 +757,8 @@ float hashW(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
               * (smoothstep(0.3 - fw.y, 0.3 + fw.y, f.y) - smoothstep(0.8 - fw.y, 0.8 + fw.y, f.y));
           lit = step(hashW(cell + vSeed * 97.0), 0.35);
         }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.04, 0.05), win);`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.04, 0.05), win);
+        ${AMONG_TREES}`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, win);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n// Lit windows ~12 cd/m^2 (curtained homes), scene units.\ntotalEmissiveRadiance += vec3(1.25, 0.8, 0.38) * (1.2 * win * lit * uNight);${

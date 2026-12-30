@@ -895,7 +895,12 @@ ${presentText(`  // The lots of the built-up blocks (townGround.ts): lawns, driv
   vec2 townUv = vec2(dot(townNE, uTownFrame.xy), dot(townNE, vec2(-uTownFrame.y, uTownFrame.x))) * uTownFrame.z + 0.5;
   vec4 townLot = textureGrad(tTownMap, townUv, townDx, townDy);
   townLot.a *= step(abs(townUv.x - 0.5), 0.5) * step(abs(townUv.y - 0.5), 0.5);
-  meadow = mix(meadow, townLot.rgb * (0.82 + 0.36 * nTownLot), townLot.a);
+  vec3 lot = townLot.rgb * (0.82 + 0.36 * nTownLot);
+  // As the garden trees thin out with distance their crowns' colour on the gardens stands in for those not drawn
+  // (as for the hedges below): more of the ground is behind them the lower the view.
+  float lotTrees = (1.0 - tKeepOpen) * tFarForest * smoothstep(0.02, 0.25, (townLot.g - townLot.r) / max(townLot.g, 1e-3));
+  if (lotTrees > 0.0) lot = mix(lot, canopyLayer(tXZ, nC.b).albedo * vec3(0.9, 0.92, 0.86) * 0.85 * tCrowns, lotTrees * mix(0.9, 0.4, smoothstep(0.1, 0.7, tToCam.y)));
+  meadow = mix(meadow, lot, townLot.a);
   farmW *= 1.0 - townLot.a;
 `)}}
 ${presentText(`// Generated airfields: no crops or woods on their flat ground (the land cover per vertex says so, but coarse tiles

@@ -53,6 +53,8 @@ export interface Part {
   /** The flat roof's colour (parts without a pitched one). */
   flat?: number;
   roof?: { h: number; color: number; shape: RoofShape };
+  /** Among garden trees (far away, where those are not drawn, it takes some of their colour). */
+  garden?: boolean;
   /** Facade window grid (false for barns and sheds). */
   windows: boolean;
 }
@@ -137,7 +139,7 @@ export function houseParts(n: number, e: number, rot: number, back: number, w: n
   const roofColor = choose(ROOFS, u());
   const shape: RoofShape = u() < 0.45 ? 'hip' : 'gable';
   const pitch = 0.42 + 0.2 * u();
-  const parts: Part[] = [{ north: n, east: e, rot, w, d, h, color, roof: { h: (pitch * d) / 2, color: roofColor, shape }, windows: true }];
+  const parts: Part[] = [{ north: n, east: e, rot, w, d, h, color, roof: { h: (pitch * d) / 2, color: roofColor, shape }, windows: true, garden: true }];
   const wing = u() < 0.5, wd = 5.2 + 1.4 * u(), reach = 3.5 + 3 * u(), end = u() < 0.5 ? -1 : 1;
   if (wing && w > wd + 2) {
     // From under the main ridge out past the back wall.
@@ -145,7 +147,7 @@ export function houseParts(n: number, e: number, rot: number, back: number, w: n
     const p = at(end * (w / 2 - wd / 2 - 0.2), y);
     const tip = at(end * (w / 2 - wd / 2 - 0.2), back * (d / 2 + reach / 2));
     if (taken.free(tip.north, tip.east, 3.2)) {
-      parts.push({ ...p, rot: rot + Math.PI / 2, w: len, d: wd, h: h - 0.15, color, roof: { h: (pitch * wd) / 2, color: roofColor, shape: 'gable' }, windows: true });
+      parts.push({ ...p, rot: rot + Math.PI / 2, w: len, d: wd, h: h - 0.15, color, roof: { h: (pitch * wd) / 2, color: roofColor, shape: 'gable' }, windows: true, garden: true });
       taken.add(tip.north, tip.east, 3.2);
     }
   }
@@ -153,7 +155,7 @@ export function houseParts(n: number, e: number, rot: number, back: number, w: n
   if (shed) {
     const p = at(sx, back * sy);
     if (taken.free(p.north, p.east, halfDiagonal(sw, sd))) {
-      parts.push({ ...p, rot, w: sw, d: sd, h: 2.3, color: choose(WALLS, sc), roof: { h: 0.7, color: choose(ROOFS, sr), shape: 'gable' }, windows: false });
+      parts.push({ ...p, rot, w: sw, d: sd, h: 2.3, color: choose(WALLS, sc), roof: { h: 0.7, color: choose(ROOFS, sr), shape: 'gable' }, windows: false, garden: true });
       taken.add(p.north, p.east, halfDiagonal(sw, sd));
     }
   }

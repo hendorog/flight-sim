@@ -71,9 +71,9 @@ export function paintTown(plan: TownPlan, size = TOWN_MAP_SIZE): Uint8Array<Arra
     const { x0, x1, y0, y1 } = b;
     const bw = x1 - x0, bh = y1 - y0;
     let good = 0;
-    for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if (plan.usable(x0 + ((i + 0.5) / 5) * bw, y0 + ((j + 0.5) / 5) * bh)) good++;
-    if (b.use === 2 ? good < 25 : !plan.lots.some((l) => l.block === b)) continue;
-    clip = good < 25;
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (plan.usable(x0 + (i / 6) * bw, y0 + (j / 6) * bh)) good++;
+    if (b.use === 2 ? good < 49 : !plan.lots.some((l) => l.block === b)) continue;
+    clip = good < 49;
     fill(x0, x1, y0, y1, VERGE);
     if (b.use === 2) {
       // Mown in broad passes, a pitch marked out on it.

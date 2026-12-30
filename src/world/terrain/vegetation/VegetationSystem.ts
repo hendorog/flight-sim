@@ -18,6 +18,7 @@
 // (placement.ts OPEN_RANK) keep full density further and go by `far`.
 
 import * as THREE from 'three';
+import { OPEN_TREE_KEEP } from './openTrees';
 import type { QualityLevel, SimContext } from '../../../core/context';
 import type { WorkerPool } from '../workerPool';
 import { shadowMapSize } from '../../../render/sky/SunShadows';
@@ -385,6 +386,7 @@ export class VegetationSystem {
     // The canopy shell rises where the tree meshes hand over to impostors.
     this.forestFade.set(p.near * 0.8, p.near * 1.05);
     this.canopyKeep.set(p.dense, p.forestFar, p.far, 1);
+    OPEN_TREE_KEEP.value.copy(this.canopyKeep);
   }
 
   /** Instances in the near (mesh) and far (impostor) lists, and cells held, for diagnostics. */
