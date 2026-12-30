@@ -15,8 +15,9 @@
 //              with the phase (from an idling engine's slipstream on, faster with more air: grainSpeedMs). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
 //              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
 //              pixel, so the grain does not shimmer
-//   streaks    with more air the grain fades to 0.3 of its strength and the water is drawn out into faint light and dark
-//              threads along the flow, moving with the grain (owner's flight test: subtle streaks, not whiter drops)
+//   mist       the finest spray: a pale mottled veil fixed on the glass (MIST_VEIL), by the rain and not by the air
+//   tracks     drops that land, run a short way up the glass, faster with more air, and stop; each wipes the mist from
+//              its path, which stays where it is and mists over again (owner's close-up of the landing video)
 //   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
 //              replaced; they give way in the least slipstream to the sliding fine drops and a few beads driven with
 //              them; sitting beads stay in the aerodynamic shadow (the
@@ -115,6 +116,8 @@ export const SMEAR_M: readonly [number, number] = [0.001, 0.004];
 /** Share of the direction away from the glazing's centre line added to the airflow in the hail's frame. */
 export const STREAM_OUTWARD = 0.4;
 /** Density of the small beads that stay on the glass at speed. */
+/** Share of the view the mist on the wet glass hides, at full rain. */
+export const MIST_VEIL = 0.3;
 export const BEAD_FLYING_SHARE = 0.05;
 /** Scene within this depth behind the glass is the airframe holding it: no water drawn over it or shown through drops, m. */
 export const BACKING_M = 0.15;
@@ -168,6 +171,7 @@ uniform float uTime;
 uniform float uRunPhase;
 uniform float uGrainPhase;
 uniform vec3 uAmbient;
+uniform vec3 uVeil;           // light of the low sky, the colour of the mist on the glass
 uniform vec3 uSun;
 uniform int uCracks;
 uniform vec4 uCrackA[${MAX_CRACKS}];  // centre (root frame), radius m
@@ -284,7 +288,7 @@ void impacts(vec2 qa, vec2 cell, float life, float rMax, uint layer, float p, fl
 // not shimmer. push: how far along the flow it creeps within its cell in its life.
 float fine = 0.0;
 float fineKey = 0.0;
-float streak = 0.0;
+float mist = 0.0;
 void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float stretch, float pxM) {
   vec2 g = qc / cell;
   float ci = floor(g.x);
@@ -305,6 +309,46 @@ void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float 
   float a = min(1.0, rp * rp / (ep * ep));
   float cov = a * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(d) * pxM)) * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.8, 1.0, age)) * present(density, e.x);
   if (cov > fine) { fine = cov; fineKey = h.x; }
+}
+
+// Tracks: a drop lands, runs a short way up the glass and stops, wiping the mist from its path; the path, fixed on the
+// glass, mists over again. One per cell and cycle. The cycle is counted in the grain phase (n of them in its wrap), so
+// more air runs the drops faster.
+float wiped = 0.0;
+void tracks(vec2 qc, vec2 cell, uint layer, float density, float w0, float pxM) {
+  float ci = floor(qc.x / cell.x);
+  float gl = qc.y / cell.y + hash4(ivec2(int(ci), 9), layer, 0u).x;
+  ivec2 c = ivec2(int(ci), int(floor(gl)));
+  vec4 h = hash4(c, layer, 1u);
+  float n = 14.0 + floor(9.0 * h.w);
+  float cyc = uGrainPhase * n / ${GRAIN_WRAP_M.toFixed(8)} + h.z;
+  float ix = floor(cyc);
+  vec4 e = hash4(c, layer, uint(int(ix - n * floor(ix / n))) + 2u);
+  if (e.x >= density) return;
+  float here = present(density, e.x);
+  float t = fract(cyc);
+  vec2 pos = vec2(fract(qc.x / cell.x), fract(gl)) * cell;
+  float len = cell.y * (0.3 + 0.5 * e.y) * mix(0.5, 1.0, uAirShare);
+  float y0 = cell.y * 0.05 + (cell.y * 0.88 - len) * e.w;
+  float cx = cell.x * (0.25 + 0.5 * e.z) + 0.0004 * sin(pos.y * 130.0 + TAU * h.x) + 0.00016 * sin(pos.y * 390.0 + TAU * h.y);
+  float k = clamp(t / 0.2, 0.0, 1.0);
+  float head = y0 + len * k * (2.0 - k);
+  vec2 d = chartM(vec2(pos.x - cx, 0.0));
+  float dy = (pos.y - head) / chartK.y;
+  float s = (pos.y - y0) / len;
+  if (s > 0.0 && pos.y < head) {
+    float tp = 0.2 * (1.0 - sqrt(max(0.0, 1.0 - s)));
+    float w = w0 * (0.7 + 0.6 * h.y) * smoothstep(0.0, 0.15, s) * (0.85 + 0.15 * sin(pos.y * 700.0 + TAU * e.z));
+    // Thinner than a pixel it keeps its area.
+    float wp = max(w * pxM, 0.5);
+    float cov = min(1.0, w * pxM / wp) * clamp(wp - abs(d.x) * pxM + 0.5, 0.0, 1.0);
+    wiped = max(wiped, cov * here * (1.0 - smoothstep(0.25, 1.0, (t - tp) / (1.0 - tp))));
+  }
+  // The drop at its head: most are spent in the track and hardly show, a few stay as bright drops where they stop.
+  float left = smoothstep(0.55, 1.0, fract(h.w * 7.0 + e.y));
+  float rp = w0 * (0.8 + 0.7 * left) * pxM, ep = max(rp, 0.75);
+  float cov = min(1.0, rp * rp / (ep * ep)) * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(vec2(d.x, dy / 1.3)) * pxM)) * here * mix(0.22, 0.9, left) * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(mix(0.15, 0.4, left), mix(0.4, 0.9, left), t));
+  if (cov > fine) { fine = cov; fineKey = 0.76 * h.x; }
 }
 
 // Value noise with its gradient (x: value, yz: gradient per cell), repeating after wrapY cells in y.
@@ -518,9 +562,9 @@ void main() {
     // Patchy, not evenly strewn.
     float many = uWet * (0.3 + 0.9 * sqrt(uRain)) * (0.85 + 0.35 * sin(qa.x * 31.0 + 3.0 * sin(qa.y * 17.0)) * sin(qa.y * 23.0 + 2.0 * sin(qa.x * 13.0)));
     float live = mix(7.0, 4.0, uAirShare);
-    // Sliding drops are the most of them from an idling engine's slipstream up to full speed.
-    float sliding = smoothstep(0.0, 0.15, uAirShare);
-    float sit = 1.0 - 0.8 * sliding;
+    // Sliding drops are the most of them in an idling engine's slipstream; more air leaves the drops of the tracks.
+    float sit = 1.0 - 0.8 * smoothstep(0.0, 0.15, uAirShare);
+    float sliding = smoothstep(0.0, 0.15, uAirShare) * (1.0 - smoothstep(0.2, 0.6, uAirShare));
     fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many * sit, 0.0009, live, uAirShare, 1.3, pxM);
     fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many * sit, 0.0012, 1.4 * live, uAirShare, 1.3, pxM);
     if (sliding > 0.0) {
@@ -529,19 +573,18 @@ void main() {
       // A few larger beads among them.
       beads(vec2(qa.x + 0.61, qa.y - uGrainPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding * (1.0 - 0.8 * uAirShare), pxM);
     }
-    // Streaks: with more air the drops are drawn out into faint threads of water along the flow, light and dark, moving
-    // with the grain; two octaves of noise about 2.5 and 1.6 mm across and 20 and 13 mm long, on slightly winding lines.
-    float drawn = uWet * smoothstep(0.15, 0.9, uAirShare) * (0.5 + 0.5 * sqrt(uRain));
-    if (drawn > 0.0) {
-      float sx = qa.x + 0.0016 * sin(qa.y * 37.0 + 5.0 * sin(qa.x * 29.0));
-      float sy = qa.y - uGrainPhase;
-      float s1 = noiseG(vec2(sx / 0.0025, sy * 400.0 / ${GRAIN_WRAP_M.toFixed(8)}), 400, 27u).x;
-      float s2 = noiseG(vec2(sx / 0.0016 + 3.7, sy * 630.0 / ${GRAIN_WRAP_M.toFixed(8)}), 630, 28u).x;
-      // Finer than a pixel they would only flicker.
-      streak = drawn * ((s1 - 0.5) * smoothstep(0.4, 1.0, 0.0025 * pxM) + 0.7 * (s2 - 0.5) * smoothstep(0.4, 1.0, 0.0016 * pxM)) * 2.0;
+    // Mist: the finest spray, a pale mottled veil fixed on the glass; how much depends on the rain, not on the air.
+    vec2 qf = vec2(P.x + 0.5 * P.z, P.y - 0.6 * P.z), qm1 = qf / 0.0045, qm2 = qf / 0.0017;
+    float mottle = (noiseG(qm1, 4096, 27u).x - 0.5) * smoothstep(0.4, 1.0, 0.0045 * pxM) + 0.9 * (noiseG(qm2 + 3.7, 4096, 28u).x - 0.5) * smoothstep(0.4, 1.0, 0.0017 * pxM);
+    mist = uWet * (0.55 + 0.45 * sqrt(uRain)) * (1.0 + 0.9 * mottle);
+    if (uAirShare > 0.0) {
+      float run = uWet * smoothstep(0.02, 0.2, uAirShare) * (0.35 + 0.65 * sqrt(uRain));
+      tracks(qa, vec2(0.0037, 0.028), 30u, run, 0.0006, pxM);
+      tracks(qa + vec2(0.23, 0.11), vec2(0.0049, 0.041), 31u, run, 0.0007, pxM);
+      tracks(qa + vec2(0.57, 0.31), vec2(0.0083, 0.062), 32u, 0.7 * run, 0.0009, pxM);
     }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
-    float hit = uWet * mix(0.35, 0.3, uAirShare);
+    float hit = uWet * mix(0.35, 0.15, uAirShare);
     impacts(qa, vec2(0.007, 0.05), 0.4, 0.0011, 13u, hit * (0.2 + 0.8 * uRain), pxM);
     impacts(qa + vec2(0.31, 0.17), vec2(0.017, 0.12), 0.6, 0.0017, 14u, hit * (0.06 + 0.6 * uRain), pxM);
     impacts(qa + vec2(0.57, 0.41), vec2(0.036, 0.2), 0.7, 0.0028, 15u, hit * max(0.0, uRain - 0.25) * 0.8, pxM);
@@ -558,7 +601,7 @@ void main() {
         int cyi = int(floor(gS));
         cyi -= 9 * int(floor(float(cyi) / 9.0));
         vec4 es = hash4(ivec2(int(ci), cyi), lay, 1u);
-        float dens = uWet * uAirShare * (0.01 + 0.14 * uRain);
+        float dens = uWet * uAirShare * 0.12 * uRain * uRain;
         if (es.x < dens) {
           float cx = (ci + 0.3 + 0.4 * hs.y) * cwS + 0.0035 * sin(qa.y * 40.0 + TAU * hs.z) + 0.0013 * sin(qa.y * 130.0 + TAU * hs.w);
           float Ls = 0.12 + 0.3 * es.y;
@@ -771,9 +814,7 @@ void main() {
     } else if (rillCover > 0.0) col = sceneAt(at, suv);
     col *= 1.0 + sheetShade * (1.0 - hole);
     // The fine drops show the scene well above (most) or below them.
-    // With more air they thin out into the streaks, never brighter than at idle.
-    float grain = fine * mix(1.0, 0.3, smoothstep(0.2, 0.85, uAirShare));
-    if (grain > 0.0 || streak != 0.0) {
+    if (fine > 0.0 || mist > 0.0) {
       vec3 wu = -uGravity;
       vec2 su = dot(wu, wx) * wetRight + dot(wu, wy) * wetUp;
       su /= max(length(su), 1e-6);
@@ -789,18 +830,15 @@ void main() {
       }
       // The sky's share of a drop's view, and the dark ring of its edge in some.
       wide = wide / 3.0 * (dir > 0.0 ? 1.0 + 0.25 * k0 : 0.8);
+      // The mist: a veil of the light of the low sky, so it hardly shows against the sky, wiped along the tracks; the
+      // water left in a track darkens it a little against the ground.
+      float overGround = clamp(dot(uVeil - scene.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(uVeil, vec3(0.2126, 0.7152, 0.0722)), 1e-9), 0.0, 1.0);
+      col *= 1.0 - 0.38 * overGround * wiped * (1.0 - hole);
+      col = mix(col, uVeil, ${MIST_VEIL.toFixed(2)} * clamp(mist, 0.0, 1.5) * (1.0 - wiped) * (1.0 - hole));
       // Against the sky a drop hardly shows (owner's video of a C172 landing in rain): those darker than the view
       // behind them are fainter.
       float darker = smoothstep(0.0, 0.25, 1.0 - dot(wide, vec3(0.2126, 0.7152, 0.0722)) / max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
-      col = mix(col, wide, 0.85 * mix(1.0, 0.3, darker) * grain * (1.0 - hole));
-      // A light streak shows some of the view above it, a dark one shades; both fade out against the sky.
-      if (streak != 0.0) {
-        vec3 up = sceneAt(suv + su * 0.16, suv);
-        float ground = clamp(dot(up, vec3(0.2126, 0.7152, 0.0722)) / max(dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-9) - 1.0, 0.0, 1.0);
-        up *= min(1.0, cap / max(dot(up, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
-        col = mix(col, up, 0.3 * clamp(streak, 0.0, 1.0) * ground * (1.0 - hole));
-        col *= 1.0 - (0.05 + 0.15 * ground) * clamp(-streak, 0.0, 1.0) * (1.0 - hole);
-      }
+      col = mix(col, wide, 0.85 * mix(1.0, 0.3, darker) * fine * (1.0 - hole));
     }
     // A rivulet is a cylinder lens: dark along one edge, lit by the sky along the other.
     float edge = rillShade * rillShade;
@@ -878,6 +916,7 @@ export class WindscreenOverlay implements SceneEffect {
   private readonly crackA = Array.from({ length: MAX_CRACKS }, () => new THREE.Vector4());
   private readonly crackB = Array.from({ length: MAX_CRACKS }, () => new THREE.Vector4());
   private readonly ambient = new THREE.Vector3();
+  private readonly veil = new THREE.Vector3();
   private readonly sun = new THREE.Vector3();
   private readonly resolution = new THREE.Vector2(1, 1);
   /** Cracks placed on the glass so far (their centres are in crackA). */
@@ -910,6 +949,7 @@ export class WindscreenOverlay implements SceneEffect {
       uRunPhase: { value: 0 },
       uGrainPhase: { value: 0 },
       uAmbient: { value: this.ambient },
+      uVeil: { value: this.veil },
       uSun: { value: this.sun },
       uCracks: { value: 0 },
       uCrackA: { value: this.crackA },
@@ -1129,6 +1169,7 @@ export class WindscreenOverlay implements SceneEffect {
     const stormSun = overhead > 0 ? Math.exp(-overhead / Math.max(mu0, 0.1)) : 1;
     const sun = mu0 * atm.cloudSky.directGround * stormSun * 0.2;
     this.ambient.set(sky.skyColor.r * 0.7, sky.skyColor.g * 0.7, sky.skyColor.b * 0.7);
+    this.veil.set(sky.hazeColor.r, sky.hazeColor.g, sky.hazeColor.b);
     this.sun.set(sky.sunColor.r * sun, sky.sunColor.g * sun, sky.sunColor.b * sun);
   }
 

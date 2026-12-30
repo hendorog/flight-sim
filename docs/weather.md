@@ -151,8 +151,11 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     - fine drops, which make the look: about 1 mm across by the hundred, four layers that sit, creep or slide with the
       airflow (the sliding ones faster with more air over the glass, `grainSpeedMs`, held below `GRAIN_TOP_MS` 0.3 m/s). Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
       ground and hardly show against the sky (after the owner's video of a C172 landing in rain);
-    - streaks: with more air the grain fades to 0.3 of its strength and the water is drawn out into faint light and dark
-      threads along the flow, moving with the grain and hardly showing against the sky;
+    - mist: the finest spray, a pale mottled veil fixed on the glass (`MIST_VEIL` 0.3 of the view at full rain) in the light
+      of the low sky, so it hardly shows against the sky; it depends on the rain, not on the air speed;
+    - tracks: drops that land, run a short way up the glass (faster with more air) and stop. Each wipes the mist from its
+      path, which stays where it is, thin and dark over the ground, and mists over again; a few stay as bright drops
+      (after a close-up of the owner's landing video). They take over from the sliding fine drops above idle power;
     - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
       slipstream to the sliding fine drops and a few beads driven with them; sitting drops stay in the aerodynamic
       shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or `SHADOW_POST_M` 12 mm to either side;
