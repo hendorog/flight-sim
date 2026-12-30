@@ -127,6 +127,13 @@ function pantGeometry(centre: THREE.Vector3, length: number, halfW: number, top:
       const w = halfW * (flat ? 0.9 : 1);
       frd(x, w * f * Math.sign(s) * Math.pow(Math.abs(s), e), zc + h * f * Math.sign(c) * Math.pow(Math.abs(c), 0.85), out).add(centre);
     },
+    // Side projection for a painted fairing: u nose to tail, v top (0) to bottom (1).
+    uv(i, j, out) {
+      const t = Math.pow(i / (rows - 1), 1.4);
+      const c = Math.cos((j / cols) * Math.PI * 2);
+      const z = (c > 0 ? bottom : top) * pantProfile(t) * Math.sign(c) * Math.pow(Math.abs(c), 0.85);
+      out.set(t, (z + top) / (top + bottom));
+    },
   };
   return gridGeometry(spec);
 }
@@ -200,7 +207,7 @@ class SpringLeg implements WheelAssembly {
       const fitting = new THREE.BoxGeometry(0.05, 0.07, 0.08);
       fitting.translate(-side * AXLE_OFFSET, 0, 0);
       still.add(mat.darkMetal, fitting);
-      if (pants && pant) still.add(mat.plainPaint, pantGeometry(new THREE.Vector3(), pant.length, pant.halfWidth, pant.top, pant.bottom, side > 0 ? -1 : 1));
+      if (pants && pant) still.add(mat.fairingPaint, pantGeometry(new THREE.Vector3(), pant.length, pant.halfWidth, pant.top, pant.bottom, side > 0 ? -1 : 1));
       axle.add(...still.build('mainAxle').children);
     } else {
       spin.add(...rotating.build('noseHub').children);
@@ -210,7 +217,7 @@ class SpringLeg implements WheelAssembly {
       still.add(mat.darkMetal, rod(new THREE.Vector3(-half, crown.y, 0), new THREE.Vector3(half, crown.y, 0), 0.016, 0.016));
       for (const s of [-1, 1]) still.add(mat.darkMetal, rod(new THREE.Vector3(s * half, crown.y, 0), new THREE.Vector3(s * half, 0, 0), 0.014, 0.012));
       still.add(mat.darkMetal, rod(new THREE.Vector3(-half, 0, 0), new THREE.Vector3(half, 0, 0), 0.011, 0.011));
-      if (pants && pant) still.add(mat.plainPaint, pantGeometry(new THREE.Vector3(), pant.length, pant.halfWidth, pant.top, pant.bottom, 0));
+      if (pants && pant) still.add(mat.fairingPaint, pantGeometry(new THREE.Vector3(), pant.length, pant.halfWidth, pant.top, pant.bottom, 0));
       axle.add(...still.build('noseAxle').children);
     }
     carrier.add(axle);
@@ -299,7 +306,7 @@ class OleoLeg implements WheelAssembly {
     }
     slider.add(mat.darkMetal, this.noseSteer.adopt(rod(axle0.clone().addScaledVector(lateral, -0.09), axle0.clone().addScaledVector(lateral, 0.09), 0.012, 0.012)));
     const nosePant = nose.fairing;
-    if (pants && nosePant) slider.add(mat.plainPaint, this.noseSteer.adopt(pantGeometry(axle0, nosePant.length, nosePant.halfWidth, nosePant.top, nosePant.bottom, 0)));
+    if (pants && nosePant) slider.add(mat.fairingPaint, this.noseSteer.adopt(pantGeometry(axle0, nosePant.length, nosePant.halfWidth, nosePant.top, nosePant.bottom, 0)));
     this.noseSlider.add(...slider.build('noseSlider').children);
 
     // The wheel mount re-aligns with the model axes so the tyre spins about its axle.

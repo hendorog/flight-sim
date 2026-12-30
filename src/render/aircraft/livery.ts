@@ -521,6 +521,7 @@ export function bakeFuselageData(outer: FuselageShape, glassShape: FuselageShape
   const oilDoor = livery.cowl?.oilDoor;
   const floorRivets = metal ? livery.floorRivets : undefined;
   const doorSeam = livery.doorSeam;
+  const seamDarken = livery.surfaces?.seamDarken ?? 0;
 
   // Per-column state (depends only on the body station x).
   let col = -1;
@@ -532,6 +533,8 @@ export function bakeFuselageData(outer: FuselageShape, glassShape: FuselageShape
   let fireGroove = 0;
   let jointGroove = 0;
   let jointRivetX = NaN;
+  /** Darkening of the skin seams across the body, wider than the relief so that it reads from a distance. */
+  let seamX = 0;
   let sootX = 0;
   let sootW = 1;
   let sootY = 0;
@@ -546,8 +549,10 @@ export function bakeFuselageData(outer: FuselageShape, glassShape: FuselageShape
     fireGroove = grooveK(x - firewallX);
     jointGroove = 0;
     jointRivetX = NaN;
+    seamX = seamDarken > 0 ? grooveK(x - firewallX, 0.0028) : 0;
     for (const xr of livery.skinJoints) {
       jointGroove = Math.max(jointGroove, grooveK(x - xr, 0.0009));
+      if (seamDarken > 0) seamX = Math.max(seamX, grooveK(x - xr, 0.0028));
       if (metal && Math.abs(x - xr) < 0.03) jointRivetX = x - xr;
     }
     if (soot) {
@@ -618,6 +623,12 @@ export function bakeFuselageData(outer: FuselageShape, glassShape: FuselageShape
           rgb[2] *= 1 - k;
         }
       }
+    }
+    if (seamDarken > 0 && (groove > 0 || seamX > 0)) {
+      const k = 1 - seamDarken * Math.max(groove, seamX);
+      rgb[0] *= k;
+      rgb[1] *= k;
+      rgb[2] *= k;
     }
     let h = 0.5 - 0.32 * groove;
     rough += 0.25 * groove;

@@ -37,12 +37,12 @@ void main() {
 /**
  * GLSL for the tone-mapping pass: localExposureEV(logL, pivot, cut) returns the EV adjustment for a pixel of
  * log2 luminance logL, given the globally adapted log2 luminance `pivot`; `cut` is (EV of cut per EV above white,
- * most cut in EV), uLocal.wz unless the caller overrides it.
+ * most cut in EV), uLocal.wz unless the caller overrides it; `white` the EV over the pivot where the cut begins.
  */
 export const LOCAL_EXPOSURE_GLSL = /* glsl */ `
 uniform sampler2D tLocal;
 uniform vec4 uLocal; // lift (EV per EV below the pivot), max lift (EV), max cut (EV), cut (EV per EV above)
-float localExposureEV(float logL, float pivot, vec2 cut) {
+float localExposureEV(float logL, float pivot, vec2 cut, float white) {
   if (uLocal.x <= 0.0 && cut.x <= 0.0) return 0.0;
   ivec2 size = textureSize(tLocal, 0);
   vec2 p = vUv * vec2(size) - 0.5;
@@ -70,8 +70,8 @@ float localExposureEV(float logL, float pivot, vec2 cut) {
   float d = sum / wsum - pivot;
   // Regions up to diffuse white under the adapted light (~2.3 EV over the adapted grey) are not cut:
   // sunlit cloud and white paint keep their brightness; only brighter regions (the sky around a low sun,
-  // specular glare) are held back.
-  return d < 0.0 ? min(-uLocal.x * d, uLocal.y) : -min(cut.x * max(d - 2.3, 0.0), cut.y);
+  // specular glare) are held back. white is that level; the caller lowers it round a low sun.
+  return d < 0.0 ? min(-uLocal.x * d, uLocal.y) : -min(cut.x * max(d - white, 0.0), cut.y);
 }
 `;
 

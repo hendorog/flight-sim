@@ -178,7 +178,7 @@ function wingletGeometry(def: WingVisualDef, wingContour: Pt[], mirror: boolean)
     return wingContour.map((p, j): Pt => [p[0] + (own[j][0] - p[0]) * k, p[1] + (own[j][1] - p[1]) * k]);
   });
   const top = roundTip(0.8 * h, h, 0.05);
-  return surfaceGeometry(planform, { stations: rows, contour: own, contourAt: (i) => contours[i], mirror, thicknessScale: top });
+  return surfaceGeometry(planform, { stations: rows, contour: own, contourAt: (i) => contours[i], u0: def.breaks[def.breaks.length - 1].y, mirror, thicknessScale: top });
 }
 
 function controlSurface(
@@ -247,7 +247,7 @@ function addStrut(batch: MeshBatch, mat: AircraftMaterials, side: 1 | -1, s: Non
     32,
     frd(1, 0, 0),
   );
-  batch.add(mat.wingPaint, gridGeometry(spec));
+  batch.add(mat.strutPaint, gridGeometry(spec));
 }
 
 /** Fuel filler cap on the wing top over the tank. */

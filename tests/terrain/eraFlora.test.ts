@@ -303,17 +303,19 @@ describe('present-day trees (era code off)', () => {
     // left out). Materials: type, defines, program cache key, patched vertex and fragment text and the
     // uniforms the patch adds (textures by kind, not uuid). Taken at commit 2cdce84, materials retaken after
     // render/vegetation (fixed tree ranges, open trees) changed the tree shaders, all retaken for the eight species, materials
-    // again for the depth-true impostors and their steady shadows (render/view-stability); a three.js upgrade that
+    // again for the depth-true impostors and their steady shadows (render/view-stability), geometry again for the
+    // tufted crowns and shaded barks (render/tree-foliage), near and impostor materials for the lighter macrocarpa
+    // (render/hedgerows), both owner-approved looks; a three.js upgrade that
     // changes ShaderLib moves the material hashes, which then need retaking on a pre-Deep-Time checkout.
     expect(presentTreeHashes()).toEqual({
-      lod0: '88609afb',
-      lod1: '389b49d7',
+      lod0: '5e168769',
+      lod1: 'd839bcba',
       proxies: 'e0e23bb7',
-      near0: 'e312de97',
-      near1: '68714117',
+      near0: '0061c977',
+      near1: '85c02bf7',
       proxyMain: '37d4d04c',
       proxyDepth: '7d92d6cd',
-      impostor: 'ff7c1d9f',
+      impostor: '2a95986f',
       impostorDepth: '74b1466d',
     });
   });

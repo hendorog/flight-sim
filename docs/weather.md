@@ -138,31 +138,36 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     discards fragments behind the scene depth (the cabin, the panel and the airframe in front of the glass) and
     places everything at the glass's position in the aircraft frame. A hidden airframe (the fixed-panel view) has no
     visible glazing, and the overlay then draws nothing. State, from the precipitation at the aircraft
-    (`ctx.weatherFx.precip`; at the camera where it is absent) and the true airspeed: the airflow share
-    smoothstep(`AIR_SHARE_LO_MS` 8, `AIR_SHARE_HI_MS` 30 m/s, TAS); the wetness, which moves toward rate / (rate +
+    (`ctx.weatherFx.precip`; at the camera where it is absent) and the air speed over the glass (the true airspeed or,
+    behind a single nose propeller, its momentum-theory slipstream, `propWashMs`, `WASH_AT_GLASS` 0.8 of what it adds):
+    the airflow share smoothstep(`AIR_SHARE_LO_MS` 3, `AIR_SHARE_HI_MS` 28 m/s, that speed; an idling engine's slipstream already moves the drops); the rain intensity, which
+    moves toward rate / (rate + `RAIN_HALF_MMH` 12 mm/h) and sets the impacts, the runners, the rivulets and the sheet; the wetness, which moves toward rate / (rate +
     `WET_HALF_MMH` 1.5 mm/h) with `WET_TAU_S` 4 s in rain or drizzle and dries with a time constant of
     `DRY_TAU_PARKED_S` 600 s parked (unconfirmed) to `DRY_TAU_FLYING_S` 6 s at speed; snow toward rate / (rate +
     `SNOW_HALF_MMH` 0.6 mm/h) with `SNOW_TAU_S` 5 s, melting or blowing off with 8 s parked to 1.5 s at speed; slush,
     which follows the snow level up with `SLUSH_RISE_S` 20 s and melts with `SLUSH_MELT_PARKED_S` 400 s parked to
     `SLUSH_BLOW_FLYING_S` 4 s at speed; hail strikes per m^2 and s as two parts, the number density times the mean
     stone's fall speed and times the airspeed. Layers on hashed grids on the glass:
-    - sitting drops on 5 and 11 mm grids (each living about `DROP_LIFE_S` 22 s), blown off as the airflow share rises
-      except in the aerodynamic shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or
-      `SHADOW_POST_M` 12 mm to either side (the window's coverage ends, or the scene depth shows the coaming, a post
-      or the cabin more than 3 cm in front of the glass); at speed a 5 % layer (`BEAD_FLYING_SHARE`) of small drops
-      on a 4 mm grid over all of the glass;
-    - running drops on an 8 x 16 mm grid along the drops' motion (down the glass under gravity, with a wet trail),
-      at a density of 0.18 x wetness x (1 - airflow share);
-    - streams at speed: rivulets in columns of `STREAM_COL_M` 30 mm across the motion, one in a cell of 0.455 m
-      along it with a chance of `STREAM_SHARE` 0.35 x wetness x airflow share, each 0.1 to 0.4 m long and
-      `STREAM_WIDTH_M` 1.5 mm wide (0.75 mm over its tail), its centreline offset by 0.006 sin(40 y) + 0.002 sin(130 y)
-      m (y along the glass, the path fixed on the glass) and the stream moved along it at `RUN_PER_TAS` 0.02 x TAS,
-      with a 2 mm bead at its head and a soft tail, drawn as a drop (refracting the scene) and darkened to
-      `STREAM_DARK` 0.55 of the scene plus `STREAM_SKY` 0.1 of the sky light, at least 1 px wide. The motion at speed is the airflow on the glass plus
-      `STREAM_OUTWARD` 0.4 times the direction away from the glazing's centre line (full beyond 8 cm of it) on glass
-      facing the airflow, so on a raked windscreen the streams run up and out toward the side posts. The densities of
-      the sitting drops, the running drops and the streams change with the airflow share alone, so the pattern goes
-      from parked to in-flight continuously with the airspeed;
+    - stuck drops, the mist on the glass: rain splatters into small drops by the thousand that never move. Each shows a wide
+      view of the scene above it (most) or below, so they are bright grains over trees and ground and hardly show
+      against the sky (`STUCK_SHOW` 0.8 of a streaming drop's contrast); those too small to draw are a thin veil (`MIST_VEIL` 0.2 at full rain) of the low sky's light;
+    - streams: a drop above the critical radius `critRadiusM` (`CRIT_AT_10_M` 1.2 mm at 10 m/s over the glass, falling as
+      1/V within `CRIT_RANGE_M` 0.7 to 4 mm) runs up the glass, takes up the drops in its path and grows, and does not
+      stop before the edge. Its track stays in place, clear and a little darker, and fills again with new splatter.
+      A drop sticks or streams; none moves at a speed in between (after the owner's landing videos in rain);
+    - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
+      slipstream to the stuck drops and the streams; sitting drops stay in the aerodynamic
+      shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or `SHADOW_POST_M` 12 mm to either side;
+    - runners, parked without slipstream: heavy drops sliding in stick-slip down paths fixed on the glass, each with a rill behind
+      it, taking up the sitting drops in its way; the cleared path beads over again;
+    - impacts in three sizes: a drop lands with an opening crown and at speed is driven up the glass into a tail;
+    - rivulets at speed, a few: water threads 0.12 to 0.42 m long, moving at `RUN_PER_TAS` 0.02 x the air speed
+      along wandering paths, drawn as cylinder lenses;
+    - a running sheet of water at speed: noise whose slope bends the view (up to `SHEET_BEND_M` 3.5 mm on the glass) and
+      shades it, with a smear along the flow (`SMEAR_M` 1 to 4 mm).
+      The water lies in two charts, single-valued over the canopy: fall lines from a vertical axis, and streamlines from a
+      fore-and-aft axis below the sill (up and outward on a windscreen, aft along the side windows). Nothing is drawn
+      where the airframe stands within `BACKING_M` 0.15 m behind the glass;
     - snowflakes on a 7 mm grid that melt into drops over the last 40 % of `SNOW_LIFE_S` 6 s, and slush: white where
       the window ends within 10 to 25 mm (hashed per 12 mm across) times the slush level below the pixel;
     - hail: one strike per 40 mm cell and cycle of `HAIL_WET_S` 1.2 s (0.35 of it at speed), the cell (1 + 3 x airflow
@@ -173,10 +178,8 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
 
     A drop shows the scene from its centre outward by `DROP_REFRACT` 7 times the pixel's offset (inverted), darkened
     at its rim by up to `DROP_RIM` 0.35, with a sky highlight on its upper side; over the sky its centre is darkened
-    by up to `DROP_SKY_DARK` 0.15. At speed a water film blurs the view over 2 px. Cracks: see the hail damage below.
-    Cost per frame while active (not measured on a GPU): one full-screen copy and one draw of the glazing meshes; per
-    window pixel 2 texture reads, 6 to 9 hashes, up to 12 crack loops (each with up to 3 runners), 1 scene read per
-    drop and 4 for the film, and up to 3 alpha-map and 3 depth reads for the shadow and the slush. Skipped (`active`
+    by up to `DROP_SKY_DARK` 0.15, and gathers the scene over a patch, so lights fill drops at night. Cracks: see the hail damage below.
+    Cost while active, measured at 1920x1080 in the C172 in rain: 1.1 ms per frame. Skipped (`active`
     false) outside the cockpit view and with a dry glass and no cracks. Every constant is a look value.
   - `createLightningOverlay` (`LightningOverlay.ts`): the cells in effect at the camera, from the frame's shared
     selection (`cameraStormsAt`). Schedules strikes (`src/sim/weather/lightning.ts` `strikesBetween`,
@@ -306,6 +309,10 @@ conditions), `windsAloft undefined` (derived winds aloft), `mountainWaves 1`. It
 the cloud-top rule of the absent default; with `midCover 0` no sheet is drawn.
 
 `precipExtinctionPerM` uses power laws in the rate R, 1/km: rain 0.25·R^0.63, drizzle 1.5·R^0.5, snow 1.3·R^0.8.
+Patchy rain: the peak of a shower is 1.75 times the set rate for separate showers and 1.05 times under a closed cover
+(`showerPeakForCover`), so 4 mm/h under an overcast is about 4 mm/h at the aircraft. The general haze carries
+`patchyHazeShare` (up to 0.45, above 0.9 cover) of the extinction and the rain curtains the rest, and under a closed deck the
+curtains take the haze's light: patchy and uniform rain of a rate then give about the same view.
 Unconfirmed: no source has been checked for these coefficients.
 
 `CLOUD_TYPE_PROFILES` (unconfirmed tuning values; read by `src/render/clouds/cloudModel.ts`):

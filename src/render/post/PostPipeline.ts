@@ -60,6 +60,12 @@ const LOCAL_CUT = 0.4;
 const LOCAL_MAX_LIFT_DAY = 2.0;
 const LOCAL_MAX_LIFT_NIGHT = 0.7;
 const LOCAL_MAX_CUT = 0.7;
+/** The same by day: the sky round a low sun is 2-4 EV over white across some 30 degrees and has to come down as a region. */
+const LOCAL_CUT_DAY = 0.55;
+const LOCAL_MAX_CUT_DAY = 1.6; // more flattens the sun itself into its glow
+/** Where the cut begins, EV over the adapted grey: diffuse white, and lower with a low sun by day. */
+const CUT_FROM = 2.3;
+const CUT_FROM_LOW_SUN = 1.5;
 /**
  * The cut inside the cabin while the lamps hold their own share of the exposure (night, lampShareEV > 0): EV per EV
  * above white and the most, as LOCAL_CUT / LOCAL_MAX_CUT. Agent choice, night-sky round 3: in the dark-adapted
@@ -280,6 +286,8 @@ export class PostPipeline {
       tDepth: { value: null as THREE.Texture | null },
       uOutsideGain: { value: 0 },
       uCabinCut: { value: new THREE.Vector2() },
+      uHighlightRoll: { value: 1 },
+      uCutFrom: { value: CUT_FROM },
       uCabinFromView: { value: new THREE.Matrix4() },
     },
   });
@@ -430,10 +438,14 @@ export class PostPipeline {
     u.uLocal.value.set(
       this.localExposure ? LOCAL_LIFT : 0,
       THREE.MathUtils.lerp(LOCAL_MAX_LIFT_NIGHT, LOCAL_MAX_LIFT_DAY, ctx.sky.dayFactor),
-      LOCAL_MAX_CUT,
-      this.localExposure ? LOCAL_CUT : 0,
+      THREE.MathUtils.lerp(LOCAL_MAX_CUT, LOCAL_MAX_CUT_DAY, ctx.sky.dayFactor),
+      this.localExposure ? THREE.MathUtils.lerp(LOCAL_CUT, LOCAL_CUT_DAY, ctx.sky.dayFactor) : 0,
     );
+    u.uHighlightRoll.value = ctx.sky.dayFactor;
     this.updateSunGlare(ctx);
+    // Up to 12 degrees of sun elevation the low-sun level, from 27 the ordinary one; whatever the heading.
+    const lowSun = ctx.sky.dayFactor * (1 - THREE.MathUtils.smoothstep(ctx.sky.sunDir.y, 0.2, 0.45));
+    u.uCutFrom.value = THREE.MathUtils.lerp(CUT_FROM, CUT_FROM_LOW_SUN, lowSun);
     this.updateWhiteBalance(ctx, atmosphere.moonIlluminance, atmosphere.cloudSky.directCamera);
     if (this.ldr) {
       this.pass.render(r, this.tonemap, this.ldr);

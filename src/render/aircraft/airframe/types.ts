@@ -521,6 +521,21 @@ export interface LiveryDef {
   /** A rivet row along the cabin floor line at height z, from the firewall aft to station x1 ('metal' only). Absent: none. */
   floorRivets?: { z: number; x1: number };
   fin: { bandZ0: number; bandX0: number; slope: number; cap: number };
+  /**
+   * Painted wings, tailplane, spinner, wheel fairings and antennas with their own metalwork (surfacePaint.ts), darkened
+   * skin seams and a glossier finish. Absent: plain base-coloured surfaces with the shared rivet tile.
+   * wingTip / tailTip: width of the band-coloured tips, m. wingRibs / tailRibs: span stations of the rivet rows, m.
+   * tank: the cover plate over the fuel tank, span y0..y1 and chord fractions. seamDarken: 0..1 on the fuselage.
+   * beadPitch: spacing of the pressed stiffening beads across flaps, ailerons and elevators, m (absent: plain skins with
+   * rib rivets). rivets: heads proud of the skin, flush, or none (composite: no ribs, rows or laps either).
+   * wingRows / wingLaps: chord fractions of the spanwise rivet rows and skin laps (absent: the C172S's); they stop at
+   * the moving surfaces. spinner: band or base colour, or polished metal.
+   * A winglet takes the wing tip's colour whole.
+   */
+  surfaces?: { wingTip: number; tailTip: number; wingRibs: readonly number[]; tailRibs: readonly number[];
+               tank?: { y0: number; y1: number; xc0: number; xc1: number }; seamDarken: number;
+               beadPitch?: number; rivets: 'proud' | 'flush' | 'none'; wingRows?: readonly number[]; wingLaps?: readonly number[];
+               spinner: 'band' | 'base' | 'polished' };
   /** Fuselage texture size, px (4096 x 2048 today; 2048 x 1024 allowed for the two-seaters). */
   texture: { w: number; h: number };
 }

@@ -16,6 +16,7 @@ import {
   DRY_TAU_FLYING_S,
   DRY_TAU_PARKED_S,
   WindscreenWater,
+  propWashMs,
   type GlassWeather,
 } from '../../src/render/weather/windscreenWater';
 import { WindscreenOverlay } from '../../src/render/weather/WindscreenOverlay';
@@ -47,6 +48,58 @@ describe('windscreen water', () => {
     run(flying, glass({ tasMs: 60 }), 60);
     expect(flying.wetness).toBe(0);
     expect(flying.dry).toBe(true);
+  });
+
+  it('tells light, moderate and heavy rain apart where the wetness is nearly full', () => {
+    const level = (rateMmH: number) => {
+      const w = new WindscreenWater();
+      run(w, glass({ type: 'rain', rateMmH, tasMs: 45 }), 30);
+      return w.intensity;
+    };
+    const [light, moderate, heavy] = [level(1.5), level(8), level(30)];
+    report('rain intensity', { light, moderate, heavy });
+    expect(moderate).toBeGreaterThan(3 * light);
+    expect(heavy).toBeGreaterThan(1.6 * moderate);
+    const w = new WindscreenWater();
+    run(w, glass({ type: 'rain', rateMmH: 30 }), 30);
+    run(w, glass({ tasMs: 45 }), 60);
+    expect(w.intensity).toBe(0);
+  });
+
+  it("an idling engine's slipstream moves the drops up the glass; stopped, they run down under gravity", () => {
+    const at = (tasMs: number, thrust: number, dia: number) => {
+      const w = new WindscreenWater();
+      w.update(glass({ tasMs, glassMs: propWashMs(tasMs, thrust, dia, 1.225) }), 0.1);
+      return w;
+    };
+    // Idle thrust measured in the simulator, standing still: C152, C172S, C208, PC-12.
+    const idle = [at(0.5, 170, 1.75), at(0.5, 267, 1.93), at(0.5, 1430, 2.69), at(0.5, 2355, 2.67)];
+    report('idle', { airShare: Math.min(...idle.map((w) => w.airShare)), runSpeed: Math.min(...idle.map((w) => w.runSpeedMs)) });
+    for (const w of idle) {
+      expect(w.airShare).toBeGreaterThan(0.1);
+      expect(w.runSpeedMs).toBeGreaterThan(0.04);
+    }
+    // More power, then more airspeed, always drives the fine drops faster (C172S: idle, full power, 28 m/s, cruise).
+    const c172 = [at(0.5, 267, 1.93), at(0.5, 2100, 1.93), at(28, 1700, 1.93), at(60, 900, 1.93)].map((w) => w.grainSpeedMs);
+    report('grain speed', { idle: c172[0], full: c172[1], roll: c172[2], cruise: c172[3] });
+    expect(c172[1]).toBeGreaterThan(2 * c172[0]);
+    expect(c172[2]).toBeGreaterThan(c172[1]);
+    expect(c172[3]).toBeGreaterThan(c172[2]);
+    // The size above which a drop streams instead of sticking falls with the air over the glass, and an idling engine's
+    // slipstream already moves drops of a size that sits on the glass.
+    const crit = [at(0.5, 0, 1.93), at(0.5, 267, 1.93), at(8, 1900, 1.93)].map((w) => w.critM);
+    report('critical radius, mm', { stopped: crit[0] * 1000, idle: crit[1] * 1000, roll: crit[2] * 1000 });
+    expect(crit[0]).toBeGreaterThan(2 * crit[1]);
+    expect(crit[1]).toBeGreaterThan(crit[2]);
+    expect(crit[1]).toBeLessThan(0.0016);
+    expect(at(0.5, 0, 1.93).airShare).toBe(0);
+    expect(at(18, 1900, 1.93).airShare).toBeGreaterThan(at(18, 0, 1.93).airShare);
+    expect(propWashMs(20, -500, 1.93, 1.225)).toBe(20);
+    // The hail meets the airspeed, not the slipstream.
+    const still = new WindscreenWater(), washed = new WindscreenWater();
+    still.update(glass({ hailMmH: 6, hailMaxMm: 30 }), 0.1);
+    washed.update(glass({ hailMmH: 6, hailMaxMm: 30, glassMs: 30 }), 0.1);
+    expect(washed.hailPerM2s).toBe(still.hailPerM2s);
   });
 
   it('takes snow and loses it faster at speed, counts hail strikes, and moves the drops with the airflow at speed', () => {

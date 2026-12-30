@@ -372,6 +372,11 @@ export function stormCentreAt(cell: StormCell, t: number, out: NorthEast): North
 
 const _precip: Precip = { type: 'none', rateMmH: 0 };
 
+/** Share of patchy rain's extinction that the general haze carries, 0 up to 0.9 cover; the rain curtains carry the rest. */
+export function patchyHazeShare(w: WeatherSettings): number {
+  return 0.45 * smoothstep(0.9, 1.0, finite(w.cloudCover) ? clamp(w.cloudCover, 0, 1) : 1);
+}
+
 /**
  * Prevailing visibility with the precipitation's extinction added, m. Without precipitation (rate 0) it returns
  * w.visibilityM itself, with no arithmetic, so a consumer comparing it with its last value sees no change.
@@ -382,8 +387,7 @@ export function effectiveVisibilityM(w: WeatherSettings): number {
   const p = precipOf(w, _precip);
   if (p.rateMmH === 0) return w.visibilityM;
   if (precipPatchyOf(w)) {
-    const cover = finite(w.cloudCover) ? clamp(w.cloudCover, 0, 1) : 1;
-    const overcastShare = 0.45 * smoothstep(0.9, 1.0, cover);
+    const overcastShare = patchyHazeShare(w);
     if (overcastShare <= 0) return w.visibilityM;
     return KOSCHMIEDER / (KOSCHMIEDER / w.visibilityM + overcastShare * precipExtinctionPerM(p.type, p.rateMmH));
   }
