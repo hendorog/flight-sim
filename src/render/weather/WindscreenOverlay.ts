@@ -8,23 +8,29 @@
 //
 // The state it draws (windscreenWater.ts: wetness, snow, the hail strike rate, the airflow share and the moving
 // drops' phase) follows the precipitation at the aircraft (ctx.weatherFx.precip; at the camera on pages without it)
-// and the true airspeed. Layers, each on a hashed grid on the glass (pcg4d, Jarzynski and Olano 2020), at most one
+// and the air speed over the glass (the true airspeed, or a nose propeller's slipstream). Layers, each on a hashed grid on the glass (pcg4d, Jarzynski and Olano 2020), at most one
 // cell read per layer:
-//   beads      two grids (5 and 11 mm) in a frame fixed to the glass (up the glass and across it): drops that sit,
-//              each living DROP_LIFE_S then replaced; blown off as the airflow share rises, except in the
-//              aerodynamic shadow (the window ending, as for the slush, within SHADOW_SILL_M below the pixel or
-//              SHADOW_POST_M to either side: the sill and the posts); at speed a sparse layer of small beads (4 mm grid, density
-//              BEAD_FLYING_SHARE) stays on all of the glass
-//   runners    a grid of 8 x RUN_CELL_M mm cells along the drops' motion on the glass (gravity parked, the airflow at
-//              speed) scrolled by the phase: drops sliding down with a thin wet trail, fewer as the airflow share rises
-//   streams    at speed: rivulets in columns of STREAM_COL_M across the motion, one in a column's cell of RUN_WRAP_M / 9
-//              along it with a chance of STREAM_SHARE x wetness x airflow share: a line of STREAM_WIDTH_M (half that
-//              at its tail end) 0.1 to 0.4 m long, wandering sideways by 6 and 2 mm over 16 and 5 cm of the glass
-//              (the path fixed on the glass, the stream scrolled along it by the phase), with a 2 mm bead at its head;
-//              drawn as a drop (refracting) and darkened to STREAM_DARK of the scene plus STREAM_SKY of the sky light.
-//              The motion at speed is the airflow on the glass plus STREAM_OUTWARD times the direction away from the
-//              glazing's centre line on glass facing the airflow, so on a raked windscreen the streams run up and
-//              out toward the side posts
+//   beads      two grids (5 and 13 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
+//              replaced; blown off as the airflow share rises, except in the aerodynamic shadow (the window ending
+//              within SHADOW_SILL_M below the pixel or SHADOW_POST_M to either side: the sill and the posts); at
+//              speed a sparse layer of small beads (4 mm grid, density BEAD_FLYING_SHARE) stays on all of the glass
+//   runners    parked and slow: a heavy drop (RUNNER_R_M) per cell of RUNNER_COL_M x RUNNER_CELL_M of the gravity
+//              chart, sliding by the phase in stick-slip down a wandering path fixed on the glass, a rill behind it;
+//              it takes up the beads in its way, and the cleared path beads over again along the cell
+//   impacts    three sizes of cell in the airflow chart, one drop per cell and cycle: it lands with an opening crown
+//              (0.07 s) and, as the airflow share rises, is driven up the glass faster and faster into a thinning tail
+//   rivulets   at speed: two layers of columns (STREAM_COL_M and 1.7 times it) in the airflow chart, water threads 0.12
+//              to 0.42 m long and about STREAM_WIDTH_M wide on wandering paths fixed on the glass, scrolled by the
+//              phase; drawn as cylinder lenses (dark along one edge, lit along the other)
+//   sheet      at speed: two octaves of value noise running with the phase, whose slope bends the view by up to
+//              SHEET_BEND_M and shades it, and a smear of the view along the flow over SMEAR_M
+//   Impacts, runners, rivulets and the sheet grow with the rain intensity (uRain), not only the wetness, which is
+//   nearly full in light rain. A site fades in and out as the density passes its hash (present()), never at once.
+//   Charts: the gravity chart follows fall lines away from a vertical axis through the canopy, the airflow chart
+//   streamlines away from a fore-and-aft axis AXIS_BELOW_M under the glazing's centre (up and outward on a windscreen,
+//   aft along the side windows). Both are single-valued over the canopy and use the smooth surface normal: frames
+//   taken per pixel broke the pattern at the mesh's edges or swirled it.
+//   No water, snow or hail is drawn where the airframe stands within BACKING_M behind the glass (the roof edge).
 //   snow       7 mm cells in the glass frame: white flakes living SNOW_LIFE_S that turn to water drops as they melt
 //   slush      white along the sill: where the window ends (its coverage in the alpha map ends, or the scene depth
 //              shows the coaming, a post or the cabin in front of the glass) within 15 to 35 mm (hashed per 12 mm)
@@ -47,9 +53,11 @@
 // so the outside appears inverted and smaller in each drop, darker at its rim (DROP_RIM) with a highlight of the
 // sky toward the top of the glass; over the sky its centre is darkened by up to DROP_SKY_DARK. Snow, splashes and cracks are lit by the sky ambient and the direct sun
 // (Atmosphere.cloudSky.directGround), as the precipitation streaks are.
-// Cost per frame while active (stated, not measured on a GPU): one full-screen copy and one draw of the glazing
-// meshes (the window pixels only). Per window pixel: 2 depth and alpha-map reads, 5 hashes (beads x2, runners, snow,
-// hail), up to 12 crack loops of 1 hash (and up to 3 runners each), 1 scene read per drop plus 4 for a wet film. With no
+// Cost per frame while active, measured 2026-12-30 at 1920x1080 in the C172 in moderate and heavy rain: 0.7 ms (0.4 ms
+// before the impacts, rivulets and sheet): one full-screen copy and one draw of the glazing meshes (the window pixels
+// only). Per window pixel: 2 depth and alpha-map reads, a hash or two per layer (8 for the sheet), up to 10 scene and
+// depth reads for the smear and 5 per drop, 2 hashes (snow,
+// hail) and up to 12 crack loops of 1 hash (and up to 3 runners each). With no
 // precipitation on the glass and no cracks, or outside the cockpit view, active() is false and PostPipeline skips it:
 // the frame is the same as without the overlay.
 // Every constant is unconfirmed: look values set by eye.
@@ -96,7 +104,7 @@ export const RUNNER_R_M = 0.0032;
 export const SHEET_BEND_M = 0.022;
 /** Length over which the water at speed smears the view along the airflow, m on the glass: thin and heavy rain. */
 export const SMEAR_M: readonly [number, number] = [0.003, 0.016];
-/** Share of the direction away from the glazing's centre line added to the airflow on glass facing the airflow. */
+/** Share of the direction away from the glazing's centre line added to the airflow in the hail's frame. */
 export const STREAM_OUTWARD = 0.4;
 /** Density of the small beads that stay on the glass at speed. */
 export const BEAD_FLYING_SHARE = 0.05;
@@ -104,6 +112,7 @@ export const BEAD_FLYING_SHARE = 0.05;
 export const BACKING_M = 0.15;
 /** Radius at which the water's chart is to scale across, and how far its fore-and-aft axis lies below the glazing's centre, m. */
 export const CHART_R_M = 0.7;
+export const CHART_R_FALL_M = 1.1;
 export const AXIS_BELOW_M = 0.75;
 /** Reach of the aerodynamic shadow below the pixel (the sill) and to its sides (the posts), m. */
 export const SHADOW_SILL_M = 0.025;
@@ -294,7 +303,9 @@ void beads(vec2 q, float s, uint layer, float density, float pxM) {
   if (e.x >= density) return;
   // Drops grow as the rain feeds them.
   float r = s * (0.12 + 0.3 * e.y * e.y) * mix(0.55, 1.0, sqrt(age));
-  vec2 ctr = vec2(0.5) + (e.zw - 0.5) * (1.0 - 2.0 * r / s - 0.05);
+  // Within its cell where the chart packs the cells closer.
+  r = min(r, 0.42 * s / max(chartK.x, chartK.y));
+  vec2 ctr = vec2(0.5) + (e.zw - 0.5) * max(vec2(0.0), 0.95 - 2.0 * r * chartK.xy / s);
   vec2 d = chartM((f - ctr) * s);
   float dist = length(d);
   float fade = smoothstep(0.0, 0.02, age) * (1.0 - smoothstep(0.85, 1.0, age)) * present(density, e.x);
@@ -395,8 +406,8 @@ void main() {
   // swing with the angle of attack.
   vec2 hv = vec2(rel.x, rel.z - 0.25);
   float hr = max(length(hv), 0.05);
-  vec2 qg = vec2(${CHART_R_M.toFixed(2)} * atan(hv.x, -hv.y), -rel.y + 0.4 * hr);
-  vec3 gBg = ${CHART_R_M.toFixed(2)} * vec3(-hv.y, 0.0, hv.x) / (hr * hr);
+  vec2 qg = vec2(${CHART_R_FALL_M.toFixed(2)} * atan(hv.x, -hv.y), -rel.y + 0.4 * hr);
+  vec3 gBg = ${CHART_R_FALL_M.toFixed(2)} * vec3(-hv.y, 0.0, hv.x) / (hr * hr);
   vec3 gAg = vec3(0.4 * hv.x / hr, -1.0, 0.4 * hv.y / hr);
   vec2 av2 = vec2(P.x, rel.y + ${AXIS_BELOW_M.toFixed(2)});
   float ar = max(length(av2), 0.05);
@@ -450,7 +461,7 @@ void main() {
     }
     float seat = still * (1.0 - clear);
     beads(qg, 0.005, 1u, uWet * 0.8 * seat, pxM);
-    beads(qg + 0.37, 0.011, 2u, uWet * 0.6 * seat, pxM);
+    beads(qg + 0.37, 0.013, 2u, uWet * 0.6 * seat, pxM);
     if (uAirShare > 0.0) beads(qg + 0.71, 0.004, 12u, uWet * ${BEAD_FLYING_SHARE.toFixed(2)} * uAirShare, pxM);
     setChart(gBa, gAa, Nw);
     // Impacts: small and many, middling, and the fat drops of heavy rain.
@@ -569,6 +580,8 @@ void main() {
       takeDrop(wet, d.x * mx + d.y * my, wr);
     }
   }
+
+  if (backed) { dropCover = 0.0; white = 0.0; ice = 0.0; }
 
   // Slush at the sill: where the window ends within a hashed 15..35 mm below the pixel (down the glass).
   if (uSlush > 0.0) {

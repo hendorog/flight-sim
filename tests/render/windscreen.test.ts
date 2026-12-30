@@ -16,6 +16,7 @@ import {
   DRY_TAU_FLYING_S,
   DRY_TAU_PARKED_S,
   WindscreenWater,
+  propWashMs,
   type GlassWeather,
 } from '../../src/render/weather/windscreenWater';
 import { WindscreenOverlay } from '../../src/render/weather/WindscreenOverlay';
@@ -47,6 +48,39 @@ describe('windscreen water', () => {
     run(flying, glass({ tasMs: 60 }), 60);
     expect(flying.wetness).toBe(0);
     expect(flying.dry).toBe(true);
+  });
+
+  it('tells light, moderate and heavy rain apart where the wetness is nearly full', () => {
+    const level = (rateMmH: number) => {
+      const w = new WindscreenWater();
+      run(w, glass({ type: 'rain', rateMmH, tasMs: 45 }), 30);
+      return w.intensity;
+    };
+    const [light, moderate, heavy] = [level(1.5), level(8), level(30)];
+    report('rain intensity', { light, moderate, heavy });
+    expect(moderate).toBeGreaterThan(3 * light);
+    expect(heavy).toBeGreaterThan(1.6 * moderate);
+    const w = new WindscreenWater();
+    run(w, glass({ type: 'rain', rateMmH: 30 }), 30);
+    run(w, glass({ tasMs: 45 }), 60);
+    expect(w.intensity).toBe(0);
+  });
+
+  it("clears the glass in a nose propeller's slipstream at the run-up, and leaves the hail the airspeed", () => {
+    // About 1.9 kN static on a 1.93 m propeller: over 30 m/s at the glass, standing still.
+    const wash = propWashMs(0, 1900, 1.93, 1.225);
+    expect(wash).toBeGreaterThan(20);
+    expect(wash).toBeLessThan(40);
+    expect(propWashMs(55, 1000, 1.93, 1.225)).toBeLessThan(60);
+    expect(propWashMs(20, -500, 1.93, 1.225)).toBe(20);
+    expect(propWashMs(20, 0, 1.93, 1.225)).toBe(20);
+    const still = new WindscreenWater(), washed = new WindscreenWater();
+    still.update(glass({ hailMmH: 6, hailMaxMm: 30 }), 0.1);
+    washed.update(glass({ hailMmH: 6, hailMaxMm: 30, glassMs: wash }), 0.1);
+    report('run-up', { wash, airShare: washed.airShare });
+    expect(still.airShare).toBe(0);
+    expect(washed.airShare).toBeGreaterThan(0.7);
+    expect(washed.hailPerM2s).toBe(still.hailPerM2s);
   });
 
   it('takes snow and loses it faster at speed, counts hail strikes, and moves the drops with the airflow at speed', () => {
