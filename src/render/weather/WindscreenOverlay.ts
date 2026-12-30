@@ -15,6 +15,8 @@
 //              with the phase (from an idling engine's slipstream on, faster with more air: grainSpeedMs). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
 //              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
 //              pixel, so the grain does not shimmer
+//   streaks    with more air the grain fades to 0.3 of its strength and the water is drawn out into faint light and dark
+//              threads along the flow, moving with the grain (owner's flight test: subtle streaks, not whiter drops)
 //   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
 //              replaced; they give way in the least slipstream to the sliding fine drops and a few beads driven with
 //              them; sitting beads stay in the aerodynamic shadow (the
@@ -282,6 +284,7 @@ void impacts(vec2 qa, vec2 cell, float life, float rMax, uint layer, float p, fl
 // not shimmer. push: how far along the flow it creeps within its cell in its life.
 float fine = 0.0;
 float fineKey = 0.0;
+float streak = 0.0;
 void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float stretch, float pxM) {
   vec2 g = qc / cell;
   float ci = floor(g.x);
@@ -526,8 +529,19 @@ void main() {
       // A few larger beads among them.
       beads(vec2(qa.x + 0.61, qa.y - uGrainPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding * (1.0 - 0.8 * uAirShare), pxM);
     }
+    // Streaks: with more air the drops are drawn out into faint threads of water along the flow, light and dark, moving
+    // with the grain; two octaves of noise about 2.5 and 1.6 mm across and 20 and 13 mm long, on slightly winding lines.
+    float drawn = uWet * smoothstep(0.15, 0.9, uAirShare) * (0.5 + 0.5 * sqrt(uRain));
+    if (drawn > 0.0) {
+      float sx = qa.x + 0.0016 * sin(qa.y * 37.0 + 5.0 * sin(qa.x * 29.0));
+      float sy = qa.y - uGrainPhase;
+      float s1 = noiseG(vec2(sx / 0.0025, sy * 400.0 / ${GRAIN_WRAP_M.toFixed(8)}), 400, 27u).x;
+      float s2 = noiseG(vec2(sx / 0.0016 + 3.7, sy * 630.0 / ${GRAIN_WRAP_M.toFixed(8)}), 630, 28u).x;
+      // Finer than a pixel they would only flicker.
+      streak = drawn * ((s1 - 0.5) * smoothstep(0.4, 1.0, 0.0025 * pxM) + 0.7 * (s2 - 0.5) * smoothstep(0.4, 1.0, 0.0016 * pxM)) * 2.0;
+    }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
-    float hit = uWet * mix(0.35, 1.0, uAirShare);
+    float hit = uWet * mix(0.35, 0.3, uAirShare);
     impacts(qa, vec2(0.007, 0.05), 0.4, 0.0011, 13u, hit * (0.2 + 0.8 * uRain), pxM);
     impacts(qa + vec2(0.31, 0.17), vec2(0.017, 0.12), 0.6, 0.0017, 14u, hit * (0.06 + 0.6 * uRain), pxM);
     impacts(qa + vec2(0.57, 0.41), vec2(0.036, 0.2), 0.7, 0.0028, 15u, hit * max(0.0, uRain - 0.25) * 0.8, pxM);
@@ -757,14 +771,16 @@ void main() {
     } else if (rillCover > 0.0) col = sceneAt(at, suv);
     col *= 1.0 + sheetShade * (1.0 - hole);
     // The fine drops show the scene well above (most) or below them.
-    if (fine > 0.0) {
+    // With more air they thin out into the streaks, never brighter than at idle.
+    float grain = fine * mix(1.0, 0.3, smoothstep(0.2, 0.85, uAirShare));
+    if (grain > 0.0 || streak != 0.0) {
       vec3 wu = -uGravity;
       vec2 su = dot(wu, wx) * wetRight + dot(wu, wy) * wetUp;
       su /= max(length(su), 1e-6);
       // A wide view in each: three points of it, none brighter than a few times the sky, so that neither a painted line
       // nor a lamp fills a whole drop.
       float dir = fineKey < 0.7 ? 1.0 : -0.6;
-      float k0 = fract(fineKey * 7.0);
+      float k0 = fine > 0.0 ? fract(fineKey * 7.0) : 0.5;
       float cap = 1.5 * dot(uAmbient, vec3(0.2126, 0.7152, 0.0722)) + 2.0 * dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722));
       vec3 wide = vec3(0.0);
       for (int k = 0; k < 3; k++) {
@@ -776,7 +792,15 @@ void main() {
       // Against the sky a drop hardly shows (owner's video of a C172 landing in rain): those darker than the view
       // behind them are fainter.
       float darker = smoothstep(0.0, 0.25, 1.0 - dot(wide, vec3(0.2126, 0.7152, 0.0722)) / max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
-      col = mix(col, wide, 0.85 * mix(1.0, 0.3, darker) * fine * (1.0 - hole));
+      col = mix(col, wide, 0.85 * mix(1.0, 0.3, darker) * grain * (1.0 - hole));
+      // A light streak shows some of the view above it, a dark one shades; both fade out against the sky.
+      if (streak != 0.0) {
+        vec3 up = sceneAt(suv + su * 0.16, suv);
+        float ground = clamp(dot(up, vec3(0.2126, 0.7152, 0.0722)) / max(dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-9) - 1.0, 0.0, 1.0);
+        up *= min(1.0, cap / max(dot(up, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
+        col = mix(col, up, 0.3 * clamp(streak, 0.0, 1.0) * ground * (1.0 - hole));
+        col *= 1.0 - (0.05 + 0.15 * ground) * clamp(-streak, 0.0, 1.0) * (1.0 - hole);
+      }
     }
     // A rivulet is a cylinder lens: dark along one edge, lit by the sky along the other.
     float edge = rillShade * rillShade;

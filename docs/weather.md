@@ -151,6 +151,8 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     - fine drops, which make the look: about 1 mm across by the hundred, four layers that sit, creep or slide with the
       airflow (the sliding ones faster with more air over the glass, `grainSpeedMs`, held below `GRAIN_TOP_MS` 0.3 m/s). Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
       ground and hardly show against the sky (after the owner's video of a C172 landing in rain);
+    - streaks: with more air the grain fades to 0.3 of its strength and the water is drawn out into faint light and dark
+      threads along the flow, moving with the grain and hardly showing against the sky;
     - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
       slipstream to the sliding fine drops and a few beads driven with them; sitting drops stay in the aerodynamic
       shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or `SHADOW_POST_M` 12 mm to either side;
@@ -175,7 +177,7 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     A drop shows the scene from its centre outward by `DROP_REFRACT` 7 times the pixel's offset (inverted), darkened
     at its rim by up to `DROP_RIM` 0.35, with a sky highlight on its upper side; over the sky its centre is darkened
     by up to `DROP_SKY_DARK` 0.15, and gathers the scene over a patch, so lights fill drops at night. Cracks: see the hail damage below.
-    Cost while active, measured at 1920x1080 in the C172 in rain: 1.0 ms per frame. Skipped (`active`
+    Cost while active, measured at 1920x1080 in the C172 in rain: 1.1 ms per frame. Skipped (`active`
     false) outside the cockpit view and with a dry glass and no cracks. Every constant is a look value.
   - `createLightningOverlay` (`LightningOverlay.ts`): the cells in effect at the camera, from the frame's shared
     selection (`cameraStormsAt`). Schedules strikes (`src/sim/weather/lightning.ts` `strikesBetween`,
