@@ -39,11 +39,13 @@ export function paintTown(plan: TownPlan, size = TOWN_MAP_SIZE): Uint8Array<Arra
   }
   /** Whether the block at hand has ground that is no good for houses. */
   let clip = false;
+  /** The pieces it is cut into there, m: small ones for a sealed yard's edge, which shows. */
+  let tile = 9;
   /** Fill a rectangle (town coordinates), each edge texel by the share it covers. */
   const fill = (x0: number, x1: number, y0: number, y1: number, c: RGB, strength = 1): void => {
     // Cut up and drawn only where houses may stand: the town stops at the approach and at wet ground.
-    if (clip && (Math.abs(x1 - x0) > 12 || Math.abs(y1 - y0) > 12)) {
-      const nx = Math.max(1, Math.round(Math.abs(x1 - x0) / 9)), ny = Math.max(1, Math.round(Math.abs(y1 - y0) / 9));
+    if (clip && (Math.abs(x1 - x0) > 1.4 * tile || Math.abs(y1 - y0) > 1.4 * tile)) {
+      const nx = Math.max(1, Math.round(Math.abs(x1 - x0) / tile)), ny = Math.max(1, Math.round(Math.abs(y1 - y0) / tile));
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) paint(x0 + ((x1 - x0) * i) / nx, x0 + ((x1 - x0) * (i + 1)) / nx, y0 + ((y1 - y0) * j) / ny, y0 + ((y1 - y0) * (j + 1)) / ny, c, strength);
       return;
     }
@@ -74,6 +76,7 @@ export function paintTown(plan: TownPlan, size = TOWN_MAP_SIZE): Uint8Array<Arra
     for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (plan.usable(x0 + (i / 6) * bw, y0 + (j / 6) * bh)) good++;
     if (b.use === 2 ? good < 49 : !plan.lots.some((l) => l.block === b)) continue;
     clip = good < 49;
+    tile = b.shops ? 3 : 9;
     fill(x0, x1, y0, y1, VERGE);
     if (b.use === 2) {
       // Mown in broad passes, a pitch marked out on it.
@@ -130,6 +133,7 @@ export function paintTown(plan: TownPlan, size = TOWN_MAP_SIZE): Uint8Array<Arra
     }
   }
   clip = true;
+  tile = 9;
   // Drives: from the street past the side of each house to the back, some with a paved yard.
   for (const l of plan.lots) {
     const { block: b, side, t, width } = l;
@@ -150,9 +154,12 @@ export function paintTown(plan: TownPlan, size = TOWN_MAP_SIZE): Uint8Array<Arra
   return data;
 }
 
+let cache: { plan: TownPlan | null; uniforms: Record<string, { value: unknown }> } | null = null;
 /** The map and its frame for the ground shader (a single clear texel without a town). */
 export function townGroundUniforms(): Record<string, { value: unknown }> {
   const plan = currentTownPlan();
+  if (cache?.plan === plan && cache) return cache.uniforms;
+  if (cache) (cache.uniforms.tTownMap.value as THREE.Texture).dispose();
   const size = plan ? TOWN_MAP_SIZE : 1;
   const tex = new THREE.DataTexture(plan ? paintTown(plan) : new Uint8Array(4), size, size, THREE.RGBAFormat);
   tex.name = 'town-ground';
@@ -162,8 +169,10 @@ export function townGroundUniforms(): Record<string, { value: unknown }> {
   tex.generateMipmaps = true;
   tex.anisotropy = 8;
   tex.needsUpdate = true;
-  return {
+  const uniforms = {
     tTownMap: { value: tex },
     uTownFrame: { value: plan ? new THREE.Vector4(Math.cos(plan.angle), Math.sin(plan.angle), 1 / (2 * reachOf(plan)), 0) : new THREE.Vector4(1, 0, 0, 0) },
   };
+  cache = { plan, uniforms };
+  return uniforms;
 }
