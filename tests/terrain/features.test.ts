@@ -1,6 +1,7 @@
 // Land-cover features: the valley town's clear zone, the river channel (signed distance, bankside strip and
 // trees, never trees in the water), and the tree line's aspect dependence.
 import { afterAll, describe, expect, it } from 'vitest';
+import { settlementTrees } from '../../src/world/terrain/vegetation/settlementTrees';
 import { findTownSite } from '../../src/world/airport/valley';
 import { computeBiome, makeBiome, RIVER_STRIP, treeLine, TREE_LINE_ASPECT } from '../../src/world/terrain/biome';
 import { hydrology, makeSample, sampleTerrain, terrainHeight } from '../../src/world/terrain/heightfield';
@@ -31,7 +32,7 @@ describe('valley town', () => {
     expect(site).not.toBeNull();
   });
 
-  it('has no woodland, canopy or trees within its radius plus the clear margin, and no fields in its core', () => {
+  it('has no woodland, canopy or trees but its own within its radius plus the clear margin, and no fields in its core', () => {
     setTownSite(site);
     const t = townSite()!;
     const s = makeSample();
@@ -51,7 +52,12 @@ describe('valley town', () => {
     expect(farmCore).toBe(0);
     const trees = treesAround(t.north, t.east, t.radius + TOWN_WOOD_MARGIN);
     const inside = trees.filter((p) => Math.hypot(p.north - t.north, p.east - t.east) < t.radius + TOWN_WOOD_MARGIN);
-    expect(inside.length).toBe(0);
+    // Only the town's own garden, street and park trees (settlementTrees.ts), each where its layout puts it.
+    const R = t.radius + TOWN_WOOD_MARGIN + 1;
+    const key = (n: number, e: number) => `${n.toFixed(1)},${e.toFixed(1)}`;
+    const own = new Set(settlementTrees(t.east - R, t.north - R, 2 * R).map((p) => key(Math.fround(p.north), Math.fround(p.east))));
+    expect(own.size).toBeGreaterThan(1000);
+    expect(inside.filter((p) => !own.has(key(p.north, p.east))).length).toBe(0);
   });
 
   it('leaves land cover untouched when there is no town', () => {
