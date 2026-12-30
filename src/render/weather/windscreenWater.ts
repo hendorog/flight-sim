@@ -21,23 +21,22 @@
 //              facing forward); hailPerM2s is n hypot(v_t, v). The shader weights the two by the glass normal; each
 //              strike is drawn as a white splash for HAIL_SPLASH_S, stretched along the airflow at speed, and then a
 //              wet spot for the rest of HAIL_WET_S
-//   runSpeedMs speed of the moving drops along the glass: RUN_PARKED_MS (gravity) to RUN_PER_TAS x TAS (airflow)
+//   runSpeedMs speed of the moving drops along the glass: RUN_PARKED_MS (gravity) to RUN_PER_TAS x the air speed over the glass x sqrt(airShare)
 //   phases     the moving drops' offset along the glass, m, kept below RUN_WRAP_M (the shader's pattern repeats there)
 // Every constant is unconfirmed: look values set for this model, not measured.
 
 import type { PrecipType } from '../../core/types';
 import { hailFallSpeed, hailMeanMm, hailNumberDensity } from '../../physics/weather/hail';
 
-/** Air speed over the glass below which drops cling to it, and above which the air drives all the water, m/s. No idling
- * engine reaches the first (propWashMs at idle: C172 7, C208 12, PC-12 16 at most). */
-export const AIR_SHARE_LO_MS = 17;
-export const AIR_SHARE_HI_MS = 34;
+/** Air speed over the glass at which it begins to push the drops, and above which it drives all the water, m/s. An
+ * idling engine's slipstream moves them (owner's requirement; propWashMs at idle: C172 10, C208 16, PC-12 21). */
+export const AIR_SHARE_LO_MS = 3;
+export const AIR_SHARE_HI_MS = 28;
 export const WET_HALF_MMH = 1.5;
 export const RAIN_HALF_MMH = 12;
 export const WET_TAU_S = 4;
-/** Share of the far slipstream's added speed at the windscreen: half of it is there at the disc, the rest builds up
- * behind, and the cowling shields the glass. */
-export const WASH_AT_GLASS = 0.6;
+/** Share of the ideal slipstream speed that reaches the windscreen (the cowling and the swirl take the rest). */
+export const WASH_AT_GLASS = 0.8;
 /** Unconfirmed: a value for a windscreen drying in still air, not measured. */
 export const DRY_TAU_PARKED_S = 600;
 export const DRY_TAU_FLYING_S = 6;
@@ -113,7 +112,7 @@ export class WindscreenWater {
     const vg = Math.max(0, w.glassMs ?? v);
     this.airShare = smoothstep(AIR_SHARE_LO_MS, AIR_SHARE_HI_MS, vg);
     const a = this.airShare;
-    this.runSpeedMs = Math.max(RUN_PARKED_MS, RUN_PER_TAS * vg * a);
+    this.runSpeedMs = Math.max(RUN_PARKED_MS, RUN_PER_TAS * vg * Math.sqrt(a));
     if (w.hailMmH > 0 && w.hailMaxMm > 0) {
       const vt = hailFallSpeed(hailMeanMm(w.hailMaxMm));
       const n = hailNumberDensity(w.hailMmH, w.hailMaxMm);

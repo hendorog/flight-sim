@@ -10,20 +10,26 @@
 // drops' phase) follows the precipitation at the aircraft (ctx.weatherFx.precip; at the camera on pages without it)
 // and the air speed over the glass (the true airspeed, or a nose propeller's slipstream). Layers, each on a hashed grid on the glass (pcg4d, Jarzynski and Olano 2020), at most one
 // cell read per layer:
-//   beads      two grids (5 and 13 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
-//              replaced; blown off as the airflow share rises, except in the aerodynamic shadow (the window ending
-//              within SHADOW_SILL_M below the pixel or SHADOW_POST_M to either side: the sill and the posts); at
-//              speed a sparse layer of small beads (4 mm grid, density BEAD_FLYING_SHARE) stays on all of the glass
-//   runners    parked and slow: a heavy drop (RUNNER_R_M) per cell of RUNNER_COL_M x RUNNER_CELL_M of the gravity
+//   fine drops the look of a wet windscreen (owner's video of a C172 landing in rain, 2026-12-30): drops about 1 mm
+//              across by the hundred, three layers in the airflow chart, two that sit and creep and one that slides
+//              with the phase. Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
+//              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
+//              pixel, so the grain does not shimmer
+//   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
+//              replaced; they give way in the least slipstream to two layers of beads driven up the glass (the smaller at
+//              0.6 of the phase), few of which are left at speed; sitting beads stay in the aerodynamic shadow (the
+//              window ending within SHADOW_SILL_M below the pixel or SHADOW_POST_M to either side)
+//   runners    parked, no slipstream: a heavy drop (RUNNER_R_M) per cell of RUNNER_COL_M x RUNNER_CELL_M of the gravity
 //              chart, sliding by the phase in stick-slip down a wandering path fixed on the glass, a rill behind it;
 //              it takes up the beads in its way, and the cleared path beads over again along the cell
 //   impacts    three sizes of cell in the airflow chart, one drop per cell and cycle: it lands with an opening crown
 //              (0.07 s) and, as the airflow share rises, is driven up the glass faster and faster into a thinning tail
-//   rivulets   at speed: two layers of columns (STREAM_COL_M and 1.7 times it) in the airflow chart, water threads 0.12
-//              to 0.42 m long and about STREAM_WIDTH_M wide on wandering paths fixed on the glass, scrolled by the
-//              phase; drawn as cylinder lenses (dark along one edge, lit along the other)
+//   rivulets   at speed, a few: two layers of columns (STREAM_COL_M and 1.7 times it) in the airflow chart, water threads
+//              0.12 to 0.42 m long and about STREAM_WIDTH_M wide on wandering paths fixed on the glass, scrolled by
+//              the phase; drawn as cylinder lenses (dark along one edge, lit along the other)
 //   sheet      at speed: two octaves of value noise running with the phase, whose slope bends the view by up to
-//              SHEET_BEND_M and shades it, and a smear of the view along the flow over SMEAR_M
+//              SHEET_BEND_M and shades it, and a smear of the view along the flow over SMEAR_M; both slight, so the
+//              view stays steady (owner's review)
 //   Impacts, runners, rivulets and the sheet grow with the rain intensity (uRain), not only the wetness, which is
 //   nearly full in light rain. A site fades in and out as the density passes its hash (present()), never at once.
 //   Charts: the gravity chart follows fall lines away from a vertical axis through the canopy, the airflow chart
@@ -93,13 +99,13 @@ export const HOLE_SIZE = 0.85;
 export const CRACK_CORE_M: readonly [number, number] = [0.003, 0.006];
 /** Rivulet columns across the motion, m; the width of a rivulet, m. */
 export const STREAM_COL_M = 0.022;
-export const STREAM_WIDTH_M = 0.004;
+export const STREAM_WIDTH_M = 0.0018;
 /** How far a rivulet's edge displaces the view behind it, m on the glass. */
 export const RILL_BEND_M = 0.007;
 /** Runner cells: across and along the glass, m (RUN_WRAP_M is a whole number of them), and a runner's radius, m. */
 export const RUNNER_COL_M = 0.026;
 export const RUNNER_CELL_M = RUN_WRAP_M / 16;
-export const RUNNER_R_M = 0.0032;
+export const RUNNER_R_M = 0.0022;
 /** Greatest displacement of the view by the water sheet in the heaviest rain at speed, m on the glass. */
 export const SHEET_BEND_M = 0.0035;
 /** Length over which the water at speed smears the view along the airflow, m on the glass: thin and heavy rain. */
@@ -269,6 +275,34 @@ void impacts(vec2 qa, vec2 cell, float life, float rMax, uint layer, float p, fl
   takeDrop(clamp((rd - length(dl)) * pxM + 0.5, 0.0, 1.0) * out1, dl.x * ax + dl.y * ay, rd);
 }
 
+// The fine drops: about a millimetre across and by the hundred, which make the look of a wet windscreen together. Each
+// is a wide-angle lens that shows mostly the sky, so they are bright grains over trees and ground and vanish against
+// the sky. One per cell and cycle; its cover keeps the drop's area where it is smaller than a pixel, so the grain does
+// not shimmer. push: how far along the flow it creeps within its cell in its life.
+float fine = 0.0;
+float fineKey = 0.0;
+void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float pxM) {
+  vec2 g = qc / cell;
+  float ci = floor(g.x);
+  g.y += hash4(ivec2(int(ci), 3), layer, 0u).x;
+  ivec2 c = ivec2(int(ci), int(floor(g.y)) & 511);
+  vec4 h = hash4(c, layer, 1u);
+  float cyc = uTime / (life * (0.6 + 0.8 * h.w)) + h.z;
+  vec4 e = hash4(c, layer, uint(int(floor(cyc)) & 4095) + 2u);
+  if (e.x >= density) return;
+  float age = fract(cyc);
+  float r = rMax * (0.45 + 0.55 * e.y * e.y);
+  vec2 f = vec2(fract(g.x), fract(g.y));
+  vec2 ctr = vec2(0.2 + 0.6 * e.z, 0.2 + 0.6 * mix(e.w, 0.4 * e.w + 0.6 * age * age, push));
+  vec2 d = chartM((f - ctr) * cell);
+  d.y /= 1.0 + 1.3 * uAirShare * h.y;
+  float rp = r * pxM;
+  float ep = max(rp, 0.75);
+  float a = min(1.0, rp * rp / (ep * ep));
+  float cov = a * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(d) * pxM)) * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.8, 1.0, age)) * present(density, e.x);
+  if (cov > fine) { fine = cov; fineKey = h.x; }
+}
+
 // Value noise with its gradient (x: value, yz: gradient per cell), repeating after wrapY cells in y.
 vec3 noiseG(vec2 p, int wrapY, uint layer) {
   vec2 i = floor(p), f = p - i;
@@ -293,7 +327,7 @@ vec3 sceneAt(vec2 uv, vec2 own) {
 void beads(vec2 q, float s, uint layer, float density, float pxM) {
   if (density <= 0.0) return;
   vec2 g = q / s;
-  ivec2 c = ivec2(floor(g));
+  ivec2 c = ivec2(int(floor(g.x)), int(floor(g.y)) & 511);
   vec2 f = fract(g);
   vec4 h = hash4(c, layer, 0u);
   float life = ${DROP_LIFE_S.toFixed(1)} * (0.6 + 0.8 * h.w);
@@ -414,6 +448,16 @@ void main() {
   vec2 qa = vec2(${CHART_R_M.toFixed(2)} * atan(av2.x, av2.y), 0.8 * P.z + 0.6 * ar);
   vec3 gBa = ${CHART_R_M.toFixed(2)} * vec3(av2.y, -av2.x, 0.0) / (ar * ar);
   vec3 gAa = vec3(0.6 * av2 / ar, 0.8);
+  // Screen steps along the smooth frame, for the water's offsets: the derivatives' frame flips between pixel blocks at
+  // the edge of the glass.
+  vec3 wUp = vec3(0.0, 1.0, 0.0) - Nw.y * Nw;
+  if (dot(wUp, wUp) < 0.04) wUp = vec3(0.0, 0.0, -1.0) - Nw.z * Nw;
+  vec3 wy = normalize(wUp);
+  vec3 wx = cross(Nw, wy);
+  vec4 cW = uRootToClip * vec4(P + 0.01 * wy, 1.0);
+  vec4 cX = uRootToClip * vec4(P + 0.01 * wx, 1.0);
+  vec2 wetUp = 50.0 * (cW.xy / cW.w - cP.xy / cP.w);
+  vec2 wetRight = 50.0 * (cX.xy / cX.w - cP.xy / cP.w);
   if (uWet > 0.0 && !backed) {
     // Beads stay where the airflow does not reach: next to the sill and the posts.
     float shadow = 0.0;
@@ -422,12 +466,14 @@ void main() {
       shadow = max(glassEnds(vUv - uvUp * ${SHADOW_SILL_M.toFixed(3)}, suv - scrUp * ${SHADOW_SILL_M.toFixed(3)}, vViewZ),
                    max(glassEnds(vUv - uvRight * m, suv - scrRight * m, vViewZ), glassEnds(vUv + uvRight * m, suv + scrRight * m, vViewZ)));
     }
-    float still = max(1.0 - uAirShare, 0.85 * shadow);
+    // The sitting drops give way to sliding ones already in an idling engine's slipstream.
+    float still = max(1.0 - smoothstep(0.02, 0.25, uAirShare), 0.85 * shadow);
     // Runners (parked and slow): a heavy drop sliding down a path fixed on the glass, taking up the beads in its way.
     // The glass behind it is clear and beads over again along the cell. Gravity chart.
     setChart(gBg, gAg, Nw);
     vec2 qr = qg;
-    float slow = 1.0 - uAirShare;
+    // The least slipstream holds them up: none slide down against it.
+    float slow = 1.0 - smoothstep(0.02, 0.3, uAirShare);
     float clear = 0.0;
     if (slow > 0.0) {
       float cw = ${RUNNER_COL_M.toFixed(4)};
@@ -460,15 +506,28 @@ void main() {
       }
     }
     float seat = still * (1.0 - clear);
-    beads(qg, 0.005, 1u, uWet * 0.8 * seat, pxM);
-    beads(qg + 0.37, 0.013, 2u, uWet * 0.6 * seat, pxM);
+    beads(qg, 0.0036, 1u, uWet * 0.8 * seat, pxM);
+    beads(qg + 0.37, 0.0075, 2u, uWet * 0.45 * seat, pxM);
     if (uAirShare > 0.0) beads(qg + 0.71, 0.004, 12u, uWet * ${BEAD_FLYING_SHARE.toFixed(2)} * uAirShare, pxM);
     setChart(gBa, gAa, Nw);
+    // The fine drops: two sizes that sit and creep, and one that slides with the flow.
+    // Patchy, not evenly strewn.
+    float many = uWet * (0.3 + 0.9 * sqrt(uRain)) * (0.85 + 0.35 * sin(qa.x * 31.0 + 3.0 * sin(qa.y * 17.0)) * sin(qa.y * 23.0 + 2.0 * sin(qa.x * 13.0)));
+    float live = mix(6.0, 1.3, uAirShare);
+    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many, 0.0009, live, uAirShare, pxM);
+    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many, 0.0015, 1.4 * live, uAirShare, pxM);
+    if (uAirShare > 0.0) fineDrops(vec2(qa.x + 0.47, qa.y - uRunPhase), vec2(0.0055, ${(RUN_WRAP_M / 512).toFixed(6)}), 23u, 0.6 * many * smoothstep(0.0, 0.15, uAirShare), 0.0012, 2.0 * live, 0.0, pxM);
+    // Beads driven up the glass, from an idling engine's slipstream on; the small ones lag. At speed few are left.
+    float driven = uWet * smoothstep(0.02, 0.2, uAirShare) * mix(1.0, 0.12, smoothstep(0.3, 0.9, uAirShare));
+    if (driven > 0.0) {
+      beads(vec2(qa.x + 0.19, qa.y - 0.6 * uRunPhase), ${(RUN_WRAP_M * 0.6 / 512).toFixed(8)}, 25u, 0.75 * driven, pxM);
+      beads(vec2(qa.x + 0.61, qa.y - uRunPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.4 * driven, pxM);
+    }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
     float hit = uWet * mix(0.35, 1.0, uAirShare);
-    impacts(qa, vec2(0.012, 0.09), 0.45, 0.0022, 13u, hit * (0.15 + 0.85 * uRain), pxM);
-    impacts(qa + vec2(0.31, 0.17), vec2(0.019, 0.15), 0.6, 0.0036, 14u, hit * (0.12 + 0.95 * uRain), pxM);
-    impacts(qa + vec2(0.57, 0.41), vec2(0.032, 0.24), 0.8, 0.0058, 15u, hit * max(0.0, uRain - 0.1) * 1.5, pxM);
+    impacts(qa, vec2(0.007, 0.05), 0.4, 0.0011, 13u, hit * (0.2 + 0.8 * uRain), pxM);
+    impacts(qa + vec2(0.31, 0.17), vec2(0.017, 0.12), 0.6, 0.0017, 14u, hit * (0.06 + 0.6 * uRain), pxM);
+    impacts(qa + vec2(0.57, 0.41), vec2(0.036, 0.2), 0.7, 0.0028, 15u, hit * max(0.0, uRain - 0.25) * 0.8, pxM);
     if (uAirShare > 0.0) {
       // Rivulets: two layers of columns, scrolled by the phase along paths fixed on the glass.
       float clS = ${(RUN_WRAP_M / 9).toFixed(6)};
@@ -482,7 +541,7 @@ void main() {
         int cyi = int(floor(gS));
         cyi -= 9 * int(floor(float(cyi) / 9.0));
         vec4 es = hash4(ivec2(int(ci), cyi), lay, 1u);
-        float dens = uWet * uAirShare * (0.18 + 1.0 * uRain);
+        float dens = uWet * uAirShare * (0.01 + 0.14 * uRain);
         if (es.x < dens) {
           float cx = (ci + 0.3 + 0.4 * hs.y) * cwS + 0.0035 * sin(qa.y * 40.0 + TAU * hs.z) + 0.0013 * sin(qa.y * 130.0 + TAU * hs.w);
           float Ls = 0.12 + 0.3 * es.y;
@@ -684,16 +743,38 @@ void main() {
   if (uWet > 0.0 && hole < 1.0 && !backed) {
     // The view through the film and the rivulets, displaced by their slope and smeared along the flow.
     vec3 b = (bend * rillCover + sheetBend) * (1.0 - hole);
-    vec2 at = suv + dot(b, gx) * scrRight + dot(b, gy) * scrUp;
+    vec2 at = suv + dot(b, wx) * wetRight + dot(b, wy) * wetUp;
     float sm = dot(smear, smear);
     if (sm > 0.0) {
-      vec2 st = (dot(smear, gx) * scrRight + dot(smear, gy) * scrUp) * (1.0 - hole);
+      vec2 st = (dot(smear, wx) * wetRight + dot(smear, wy) * wetUp) * (1.0 - hole);
       vec3 sum = vec3(0.0);
       float jit = hash4(ivec2(gl_FragCoord.xy), 18u, 0u).x - 0.5;
-      for (int k = 0; k < 10; k++) sum += sceneAt(at + st * ((float(k) + 0.5 + jit) / 10.0 - 0.5), suv);
+      for (int k = 0; k < 10; k++) sum += sceneAt(at + st * ((float(k) + 0.5 + jit * min(1.0, 0.25 * length(st * uResolution))) / 10.0 - 0.5), suv);
       col = sum / 10.0;
     } else if (rillCover > 0.0) col = sceneAt(at, suv);
     col *= 1.0 + sheetShade * (1.0 - hole);
+    // The fine drops show the scene well above (most) or below them.
+    if (fine > 0.0) {
+      vec3 wu = -uGravity;
+      vec2 su = dot(wu, wx) * wetRight + dot(wu, wy) * wetUp;
+      su /= max(length(su), 1e-6);
+      // A wide view in each: three points of it, none brighter than a few times the sky, so that neither a painted line
+      // nor a lamp fills a whole drop.
+      float dir = fineKey < 0.7 ? 1.0 : -0.6;
+      float k0 = fract(fineKey * 7.0);
+      float cap = 1.5 * dot(uAmbient, vec3(0.2126, 0.7152, 0.0722)) + 2.0 * dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722));
+      vec3 wide = vec3(0.0);
+      for (int k = 0; k < 3; k++) {
+        vec3 v = sceneAt(suv + su * dir * (0.07 + 0.11 * (float(k) + k0)), suv);
+        wide += v * min(1.0, cap / max(dot(v, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
+      }
+      // The sky's share of a drop's view, and the dark ring of its edge in some.
+      wide = wide / 3.0 * (dir > 0.0 ? 1.0 + 0.25 * k0 : 0.8);
+      // Against the sky a drop hardly shows (owner's video of a C172 landing in rain): those darker than the view
+      // behind them are fainter.
+      float darker = smoothstep(0.0, 0.25, 1.0 - dot(wide, vec3(0.2126, 0.7152, 0.0722)) / max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
+      col = mix(col, wide, 0.85 * mix(1.0, 0.3, darker) * fine * (1.0 - hole));
+    }
     // A rivulet is a cylinder lens: dark along one edge, lit by the sky along the other.
     float edge = rillShade * rillShade;
     col = mix(col, col * (0.9 - 0.5 * edge) + uAmbient * 0.32 * smoothstep(0.25, 0.8, -rillShade), rillCover);
@@ -702,8 +783,8 @@ void main() {
     // The scene through the drop: from its centre outward, inverted; gathered over a patch, so that a light behind it
     // fills part of the drop instead of slipping between two pixels.
     vec3 ref = -${DROP_REFRACT.toFixed(1)} * dropOff;
-    vec2 to = suv + dot(ref, gx) * scrRight + dot(ref, gy) * scrUp;
-    vec2 sx = 1.6 * dropR * scrRight, sy = 1.6 * dropR * scrUp;
+    vec2 to = suv + dot(ref, wx) * wetRight + dot(ref, wy) * wetUp;
+    vec2 sx = 1.6 * dropR * wetRight, sy = 1.6 * dropR * wetUp;
     vec3 through = 0.2 * (sceneAt(to, suv) + sceneAt(to + sx, suv) + sceneAt(to - sx, suv) + sceneAt(to + sy, suv) + sceneAt(to - sy, suv));
     float rr = clamp(length(dropOff) / max(dropR, 1e-5), 0.0, 1.0);
     float rim = smoothstep(0.55, 1.0, rr);

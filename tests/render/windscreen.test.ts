@@ -66,19 +66,21 @@ describe('windscreen water', () => {
     expect(w.intensity).toBe(0);
   });
 
-  it("an idling engine moves no drops; a nose propeller at full power helps clear the glass on the take-off roll", () => {
-    const share = (tasMs: number, thrust: number, dia: number) => {
+  it("an idling engine's slipstream moves the drops up the glass; stopped, they run down under gravity", () => {
+    const at = (tasMs: number, thrust: number, dia: number) => {
       const w = new WindscreenWater();
       w.update(glass({ tasMs, glassMs: propWashMs(tasMs, thrust, dia, 1.225) }), 0.1);
-      return w.airShare;
+      return w;
     };
     // Idle thrust measured in the simulator, standing still: C152, C172S, C208, PC-12.
-    const idle = [share(0.5, 170, 1.75), share(0.5, 267, 1.93), share(0.5, 1430, 2.69), share(0.5, 2355, 2.67)];
-    const roll = share(18, 1900, 1.93), glide = share(18, 0, 1.93);
-    report('airflow share', { idle: Math.max(...idle), roll, glide });
-    for (const a of idle) expect(a).toBe(0);
-    expect(roll).toBeGreaterThan(0.3);
-    expect(glide).toBeLessThan(0.05);
+    const idle = [at(0.5, 170, 1.75), at(0.5, 267, 1.93), at(0.5, 1430, 2.69), at(0.5, 2355, 2.67)];
+    report('idle', { airShare: Math.min(...idle.map((w) => w.airShare)), runSpeed: Math.min(...idle.map((w) => w.runSpeedMs)) });
+    for (const w of idle) {
+      expect(w.airShare).toBeGreaterThan(0.1);
+      expect(w.runSpeedMs).toBeGreaterThan(0.04);
+    }
+    expect(at(0.5, 0, 1.93).airShare).toBe(0);
+    expect(at(18, 1900, 1.93).airShare).toBeGreaterThan(at(18, 0, 1.93).airShare);
     expect(propWashMs(20, -500, 1.93, 1.225)).toBe(20);
     // The hail meets the airspeed, not the slipstream.
     const still = new WindscreenWater(), washed = new WindscreenWater();

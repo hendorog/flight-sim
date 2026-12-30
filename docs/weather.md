@@ -139,8 +139,8 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     places everything at the glass's position in the aircraft frame. A hidden airframe (the fixed-panel view) has no
     visible glazing, and the overlay then draws nothing. State, from the precipitation at the aircraft
     (`ctx.weatherFx.precip`; at the camera where it is absent) and the air speed over the glass (the true airspeed or,
-    behind a single nose propeller, its momentum-theory slipstream, `propWashMs`, `WASH_AT_GLASS` 0.6 of what it adds):
-    the airflow share smoothstep(`AIR_SHARE_LO_MS` 17, `AIR_SHARE_HI_MS` 34 m/s, that speed; an idling engine stays below it); the rain intensity, which
+    behind a single nose propeller, its momentum-theory slipstream, `propWashMs`, `WASH_AT_GLASS` 0.8 of what it adds):
+    the airflow share smoothstep(`AIR_SHARE_LO_MS` 3, `AIR_SHARE_HI_MS` 28 m/s, that speed; an idling engine's slipstream already moves the drops); the rain intensity, which
     moves toward rate / (rate + `RAIN_HALF_MMH` 12 mm/h) and sets the impacts, the runners, the rivulets and the sheet; the wetness, which moves toward rate / (rate +
     `WET_HALF_MMH` 1.5 mm/h) with `WET_TAU_S` 4 s in rain or drizzle and dries with a time constant of
     `DRY_TAU_PARKED_S` 600 s parked (unconfirmed) to `DRY_TAU_FLYING_S` 6 s at speed; snow toward rate / (rate +
@@ -148,15 +148,16 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     which follows the snow level up with `SLUSH_RISE_S` 20 s and melts with `SLUSH_MELT_PARKED_S` 400 s parked to
     `SLUSH_BLOW_FLYING_S` 4 s at speed; hail strikes per m^2 and s as two parts, the number density times the mean
     stone's fall speed and times the airspeed. Layers on hashed grids on the glass:
-    - sitting drops on 5 and 13 mm grids that grow over their life (about `DROP_LIFE_S` 22 s), blown off as the airflow
-      share rises except in the aerodynamic shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or
-      `SHADOW_POST_M` 12 mm to either side (the window's coverage ends, or the scene depth shows the coaming, a post
-      or the cabin more than 3 cm in front of the glass); at speed a 5 % layer (`BEAD_FLYING_SHARE`) of small drops
-      on a 4 mm grid over all of the glass;
-    - runners, parked and slow: heavy drops sliding in stick-slip down paths fixed on the glass, each with a rill behind
+    - fine drops, which make the look: about 1 mm across by the hundred, three layers that sit, creep or slide with the
+      airflow. Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
+      ground and hardly show against the sky (after the owner's video of a C172 landing in rain);
+    - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
+      slipstream to beads driven up the glass, few of which are left at speed; sitting drops stay in the aerodynamic
+      shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or `SHADOW_POST_M` 12 mm to either side;
+    - runners, parked without slipstream: heavy drops sliding in stick-slip down paths fixed on the glass, each with a rill behind
       it, taking up the sitting drops in its way; the cleared path beads over again;
     - impacts in three sizes: a drop lands with an opening crown and at speed is driven up the glass into a tail;
-    - rivulets at speed: two layers of water threads 0.12 to 0.42 m long, moving at `RUN_PER_TAS` 0.02 x the air speed
+    - rivulets at speed, a few: water threads 0.12 to 0.42 m long, moving at `RUN_PER_TAS` 0.02 x the air speed
       along wandering paths, drawn as cylinder lenses;
     - a running sheet of water at speed: noise whose slope bends the view (up to `SHEET_BEND_M` 3.5 mm on the glass) and
       shades it, with a smear along the flow (`SMEAR_M` 1 to 4 mm).
@@ -174,7 +175,7 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     A drop shows the scene from its centre outward by `DROP_REFRACT` 7 times the pixel's offset (inverted), darkened
     at its rim by up to `DROP_RIM` 0.35, with a sky highlight on its upper side; over the sky its centre is darkened
     by up to `DROP_SKY_DARK` 0.15, and gathers the scene over a patch, so lights fill drops at night. Cracks: see the hail damage below.
-    Cost while active, measured at 1920x1080 in the C172 in rain: 0.7 ms per frame. Skipped (`active`
+    Cost while active, measured at 1920x1080 in the C172 in rain: 1.0 ms per frame. Skipped (`active`
     false) outside the cockpit view and with a dry glass and no cracks. Every constant is a look value.
   - `createLightningOverlay` (`LightningOverlay.ts`): the cells in effect at the camera, from the frame's shared
     selection (`cameraStormsAt`). Schedules strikes (`src/sim/weather/lightning.ts` `strikesBetween`,
