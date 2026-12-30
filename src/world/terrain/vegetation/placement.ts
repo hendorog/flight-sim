@@ -23,6 +23,7 @@ import { gullyNear, gullyNet, type GullyHit } from '../gullies';
 import { bedWidth } from '../streams';
 import { corridorFar, corridorRuns } from '../channelForm';
 import { FLORA } from './flora';
+import { settlementTrees } from './settlementTrees';
 
 export interface TreeCellRequest {
   cx: number;
@@ -294,9 +295,23 @@ export function buildTreeCell(req: TreeCellRequest): TreeCellData {
   }
 
   plantRows(e0, n0, size, spacing, m, plant, dens, lerp2, nearOpenLand, out);
+  plantSettlements(e0, n0, size, out);
   const walls: number[] = [];
   plantShelterbelts(e0, n0, size, m, farm, plant, dens, lerp2, out, walls);
   return finishCell(cx, cz, size, out, walls);
+}
+
+/**
+ * Garden, street and park trees of the valley town and the villages (settlementTrees.ts, which keeps them off the
+ * buildings, streets and lanes, and out of the airfields' approaches as the houses are): the lattice above leaves settlements clear. The same at every quality; all open trees.
+ */
+function plantSettlements(e0: number, n0: number, size: number, out: number[]): void {
+  for (const t of settlementTrees(e0, n0, size)) {
+    if (inCorridorClearZone(t.north, t.east, 1)) continue;
+    sampleTerrain(t.north, t.east, sample);
+    if (sample.ground < Math.max(sample.standing, sample.river) + 1 || sample.airportBlend < 0.98) continue;
+    out.push(t.east, sample.ground, t.north, t.height, t.turn, t.species + SPECIES_COUNT + 0.99 * t.rank * OPEN_RANK);
+  }
 }
 
 const comp = makeCompartment();

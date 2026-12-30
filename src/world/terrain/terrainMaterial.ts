@@ -44,6 +44,7 @@ import { UNDERSTOREY_HEAD_GLSL, UNDERSTOREY_SPECKLE_GLSL } from './vegetation/un
 import { eraOff, type EraLayerName } from '../era/eraOff';
 import { PLANTATION_FLAG, RIVER_UNITS, SKIRT_FLAG } from './tileBuilder';
 import { CLEARFELL_YEARS, EDGE_FIREBREAK, EDGE_HALF_WIDTH, EDGE_ROAD, PLANT_EUC_ID, PLANT_FIR_ID, PLANTATION_GLSL, ROAD_GRAVEL, ROTATION_YEARS } from './plantation';
+import { townGroundUniforms } from './townGround';
 import { TOWN_CORE, TOWN_CORE_FADE, TOWN_PARCEL_MARGIN, TOWN_WOOD_FADE, TOWN_WOOD_MARGIN, townSite, VILLAGE_CORE, VILLAGE_CORE_FADE, VILLAGE_WOOD_FADE, VILLAGE_WOOD_MARGIN } from './townMask';
 import { ROAD_HALF_WIDTH, ROAD_VERGE, ROADS_GLSL, roadTables, VILLAGE_MAX, villageSites } from './roads';
 import { LAYER, LAYER_COUNT, LAYER_ROUGHNESS, LAYER_TILE_M, type TerrainTextures } from './textures';
@@ -519,7 +520,7 @@ uniform vec4 uRunwayDims;
 uniform vec4 uFence;
 // Valley town: centre (east, north), radius, 1 if there is one (townMask.ts).
 uniform vec4 uTown;
-${presentText(`// Villages: centre (east, north), radius (0: none) (roads.ts villageSites).\nuniform vec4 uVillage[${VILLAGE_MAX}];\n`)}varying vec3 vTerrainPos;
+${presentText(`// Villages: centre (east, north), radius (0: none) (roads.ts villageSites).\nuniform vec4 uVillage[${VILLAGE_MAX}];\n// The town's lots (townGround.ts): cos, sin of the street grid's bearing, 1 / the map's size.\nuniform sampler2D tTownMap;\nuniform vec4 uTownFrame;\n`)}varying vec3 vTerrainPos;
 varying vec3 vTerrainNormal;
 varying vec4 vBiome;
 varying float vCurvature;
@@ -869,7 +870,10 @@ ${E('#endif\n')}// Valley town: no woods in or near it; urban ground (gardens, l
 // says so, but coarse tiles interpolate it over tens of metres.
 float tTownD = 1e9;
 float tUrbanW = 0.0;
-${E('#if ERA_FARM\n')}if (uTown.w > 0.5) {
+${presentText(`vec2 townDx = vec2(dot(vec2(-dFdx(tXZ.y), dFdx(tXZ.x)), uTownFrame.xy), dot(vec2(-dFdx(tXZ.y), dFdx(tXZ.x)), vec2(-uTownFrame.y, uTownFrame.x))) * uTownFrame.z;
+vec2 townDy = vec2(dot(vec2(-dFdy(tXZ.y), dFdy(tXZ.x)), uTownFrame.xy), dot(vec2(-dFdy(tXZ.y), dFdy(tXZ.x)), vec2(-uTownFrame.y, uTownFrame.x))) * uTownFrame.z;
+float nTownLot = texture(tNoise, rot2(tXZ, 4.4) * (1.0 / 17.0)).a;
+`)}${E('#if ERA_FARM\n')}if (uTown.w > 0.5) {
   tTownD = length(vec2(tXZ.x, -tXZ.y) - uTown.xy);
   forestW *= smoothstep(uTown.z + ${TOWN_WOOD_MARGIN.toFixed(1)}, uTown.z + ${(TOWN_WOOD_MARGIN + TOWN_WOOD_FADE).toFixed(1)}, tTownD);
   float core = 1.0 - smoothstep(uTown.z * ${TOWN_CORE.toFixed(3)}, uTown.z * ${TOWN_CORE_FADE.toFixed(3)}, tTownD + 60.0 * sC.g);
@@ -885,7 +889,15 @@ ${E('#if ERA_FARM\n')}if (uTown.w > 0.5) {
     urban = mix(urban, vec3(0.11, 0.104, 0.094) * (0.85 + 0.3 * nC.a), smoothstep(0.6, 0.78, g2) * 0.5 * core);
     meadow = mix(meadow, urban, urbanW);
   }
-}
+${presentText(`  // The lots of the built-up blocks (townGround.ts): lawns, drives, paths, sealed yards and parks, painted once
+  // into a map with its own mip levels, so they blur away with distance instead of flickering.
+  vec2 townNE = vec2(-tXZ.y - uTown.y, tXZ.x - uTown.x);
+  vec2 townUv = vec2(dot(townNE, uTownFrame.xy), dot(townNE, vec2(-uTownFrame.y, uTownFrame.x))) * uTownFrame.z + 0.5;
+  vec4 townLot = textureGrad(tTownMap, townUv, townDx, townDy);
+  townLot.a *= step(abs(townUv.x - 0.5), 0.5) * step(abs(townUv.y - 0.5), 0.5);
+  meadow = mix(meadow, townLot.rgb * (0.82 + 0.36 * nTownLot), townLot.a);
+  farmW *= 1.0 - townLot.a;
+`)}}
 ${presentText(`// Generated airfields: no crops or woods on their flat ground (the land cover per vertex says so, but coarse tiles
 // interpolate it over tens of metres).
 // A grass field's runway strip is cut short, in mowing passes along it.
@@ -1526,7 +1538,7 @@ export function createTerrainMaterial(tex: TerrainTextures, uniforms: TerrainUni
     uTown: { value: townUniform() },
   });
   // Regional roads (present day): the segment tables roadAt() reads; the generated airfields.
-  if (isPresent()) Object.assign(uniforms, roadUniforms(), fieldUniforms());
+  if (isPresent()) Object.assign(uniforms, roadUniforms(), fieldUniforms(), townGroundUniforms());
   // The era's uniforms (not in the present day, whose uniform names stay as they were).
   const V = era().terrain.volcano;
   if (!isPresent() && V) Object.assign(uniforms, { uVolcano: { value: new THREE.Vector4(V.east, V.north, V.baseRadius, V.craterRadius) } });

@@ -6,66 +6,28 @@
 // in the shader (dark glass by day, a random ~35% of windows lit warm at night).
 
 import * as THREE from 'three';
-import { AIRPORT, runwayCoords } from '../../core/world';
 import { nedToThree } from '../../core/frames';
-import { smoothstep } from '../../core/math';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cylGeo, GeometryBatch, placement, ribbonGeo } from './geom';
 import { ACCESS_ROAD, localToNed } from './layout';
 import { LIGHT_COLORS, LightKind, type LightSpec } from './lights';
-import { rng } from './noise';
-import { seeded, worldSeed } from '../worldSeed';
+import { groundTests, HEAD_RADIUS, nearAirport, planTown, planVillage, ROOFS, STREET_CLASSES, townStream, WALLS, type Car, type HeightFn, type Part } from './townPlan';
+import { worldSeed } from '../worldSeed';
 import { STREET_ILLUMINANCE, type SharedUniforms } from './shared';
 import { SCENE_UNITS_PER_LUX } from '../../core/context';
 import { computeBiome, coverShape, makeBiome, makeCoverShape } from '../terrain/biome';
 import { hydrology, makeSample, sampleTerrain, terrainHeight } from '../terrain/heightfield';
-import { reservoirLevelAt } from '../terrain/corridorMask';
 import { onRoadVerge, regionalRoads, ROAD_HALF_WIDTH, ROAD_KIND_SEALED, villageSites } from '../terrain/roads';
 import { buildBridges } from './bridges';
-import { fieldCoords, generatedAirfields } from '../airfields';
 
 /** Street-pool illuminance uniform at full night (scene units), used to normalise the night switch-on. */
 const STREET_ILLUMINANCE_REF = STREET_ILLUMINANCE;
 
-export type HeightFn = (north: number, east: number) => number;
+export { nearAirport };
+export type { HeightFn };
 
 const WATER_LEVEL = 1;
-const MAX_BUILD_SLOPE = 0.12;
 const MAX_ROAD_SLOPE = 0.2;
-/** Radius of a village cul-de-sac's turning head, m. */
-const HEAD_RADIUS = 9;
-
-interface Placed {
-  north: number;
-  east: number;
-  /** Rotation about vertical (three rotation.y). */
-  rot: number;
-  w: number;
-  d: number;
-  /** Wall height above the highest corner. */
-  h: number;
-  color: THREE.Color;
-  roof?: { h: number; color: THREE.Color };
-  /** Facade window grid (false for barns and sheds). */
-  windows: boolean;
-}
-
-/** Keep clear of the airfield, its approach corridors and the traffic pattern's final legs. */
-export function nearAirport(north: number, east: number, margin: number): boolean {
-  const { along, across } = runwayCoords(north, east);
-  const hl = AIRPORT.runway.length / 2, fm = AIRPORT.flatMargin;
-  if (Math.abs(along) < hl + fm + margin && Math.abs(across) < AIRPORT.runway.width / 2 + fm + margin) return true;
-  if (Math.abs(across) < 350 && Math.abs(along) < hl + 4500) return true;
-  // The generated fields (airfields.ts): their flat area and the first 2.5 km of each approach.
-  for (const f of generatedAirfields()) {
-    if (Math.hypot(north - f.north, east - f.east) > f.length / 2 + 2500 + f.flatMargin + margin) continue;
-    const c = fieldCoords(f, north, east);
-    const fl = f.length / 2;
-    if (Math.abs(c.along) < fl + f.flatMargin + margin && Math.abs(c.across) < f.width / 2 + f.flatMargin + margin) return true;
-    if (Math.abs(c.across) < 200 && Math.abs(c.along) < fl + 2500) return true;
-  }
-  return false;
-}
 
 /** Built-up radius of the town (the street grid reaches up to ~0.94 of it, plus 40 m), m. */
 export const TOWN_RADIUS = 700;
@@ -135,29 +97,12 @@ export interface ValleyResult {
 }
 
 export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMaterial: THREE.Material, trackMaterial: THREE.Material): ValleyResult {
-  const r = rng(seeded(4242));
-  const slope = (n: number, e: number, s: number): number => {
-    const hx = heightAt(n + s, e) - heightAt(n - s, e);
-    const hy = heightAt(n, e + s) - heightAt(n, e - s);
-    return Math.hypot(hx, hy) / (2 * s);
-  };
-  const useRealTerrain = heightAt === terrainHeight;
-  const wSample = makeSample();
-  const clearOfWaterAndBed = (n: number, e: number, minClearAbove: number, bedMargin: number): boolean => {
-    if (reservoirLevelAt(n, e) !== -Infinity) return false;
-    if (!useRealTerrain) return heightAt(n, e) > WATER_LEVEL + minClearAbove;
-    sampleTerrain(n, e, wSample);
-    if (wSample.ground <= WATER_LEVEL + minClearAbove) return false;
-    if (wSample.ground <= Math.max(wSample.standing, wSample.river) + minClearAbove) return false;
-    if (wSample.riverHalfWidth > 0 && wSample.riverDist < wSample.riverHalfWidth + bedMargin) return false;
-    return true;
-  };
-  const buildable = (n: number, e: number, bedMargin = 22): boolean =>
-    clearOfWaterAndBed(n, e, 1, bedMargin) && slope(n, e, 15) < MAX_BUILD_SLOPE;
+  const r = townStream();
+  const { slope, clearOfWaterAndBed, buildable } = groundTests(heightAt);
 
   const town = findTownSite(heightAt);
 
-  const placed: Placed[] = [];
+  const placed: Part[] = [];
   const lights: LightSpec[] = [];
   /** Base of every street-light pole (world, on the ground) and its height. */
   const poles: { p: THREE.Vector3; h: number }[] = [];
@@ -176,9 +121,7 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     }
   };
   const tracks: THREE.Vector3[][] = [];
-  const houseWall = [0xe8e0d0, 0xd8cbb0, 0xc8c8c0, 0xb89a80, 0xe0d8c8, 0xa8b0b8, 0xd0b8a0];
-  const roofCols = [0x5a3228, 0x3a3a3c, 0x6a4030, 0x4a4a50, 0x7a4a36];
-  const pick = (list: number[]) => new THREE.Color(list[Math.floor(r() * list.length)]);
+  const pick = (list: number[]) => list[Math.floor(r() * list.length)];
   const worldPoint = (n: number, e: number, lift: number) => nedToThree({ x: n, y: e, z: -(heightAt(n, e) + lift) });
 
   /** Sample a straight road between two NED points into drivable runs, breaking at water or cliffs; `clearOfAirport` also breaks it inside the airfield / approach keep-out. */
@@ -202,146 +145,51 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     poles.push({ p: worldPoint(n, e, 0), h });
   };
 
+  let cars: Car[] = [];
   let townInfo: { north: number; east: number; angle: number; radius: number } | null = null;
   if (town) {
-    const angle = r() * Math.PI;
-    townInfo = { north: town.north, east: town.east, angle, radius: TOWN_RADIUS };
-    const ca = Math.cos(angle), sa = Math.sin(angle);
-    const toNE = (x: number, y: number) => ({ n: town.north + x * ca - y * sa, e: town.east + x * sa + y * ca });
-    const R = TOWN_RADIUS, block = 90;
-    const nK = Math.ceil(R / block);
-    // Irregular town edge: the built-up radius varies with bearing (several harmonics), and blocks near it are
-    // built up or not at random, so the edge is ragged rather than a circle or a rectangle of lights.
-    const ph = [r() * 6.3, r() * 6.3, r() * 6.3, r() * 6.3];
-    const edgeR = (x: number, y: number) => {
-      const b = Math.atan2(y, x);
-      return R * (0.64 + 0.13 * Math.sin(2 * b + ph[0]) + 0.1 * Math.sin(3 * b + ph[1]) + 0.06 * Math.sin(5 * b + ph[2]) + 0.04 * Math.sin(7 * b + ph[3]));
-    };
-    // Street grid: nominally 90 m, but each street is shifted by up to +-14 m (the town grew plot by plot); the
-    // two k = 0 streets are the main streets through the centre.
-    const shift = [0, 1].map(() => Array.from({ length: 2 * nK + 3 }, (_, i) => (i === nK + 1 ? 0 : (r() - 0.5) * 28)));
-    const streetAt = (axis: number, k: number) => k * block + shift[axis][k + nK + 1];
-    /** Index of the block (between streets k and k + 1) containing coordinate t along an axis. */
-    const blockAt = (axis: number, t: number) => {
-      let k = -nK - 1;
-      while (k < nK && streetAt(axis, k + 1) <= t) k++;
-      return k;
-    };
-    // Which blocks are built up: inside the ragged edge, thinning out over its outer 30 %, with ribbon development
-    // along the two main streets a little beyond it; a few inner blocks are parks or playing fields (left dark).
-    type BlockUse = 0 | 1 | 2; // empty, built up, park
-    const use = new Map<number, BlockUse>();
-    const bkey = (kx: number, ky: number) => (kx + 64) * 128 + ky + 64;
-    for (let kx = -nK; kx < nK; kx++) {
-      for (let ky = -nK; ky < nK; ky++) {
-        const cx = (streetAt(0, kx) + streetAt(0, kx + 1)) / 2, cy = (streetAt(1, ky) + streetAt(1, ky + 1)) / 2;
-        const dc = Math.hypot(cx, cy), f = dc / edgeR(cx, cy);
-        const onMain = kx === -1 || kx === 0 || ky === -1 || ky === 0;
-        let u: BlockUse = 0;
-        if (f < 1) u = r() < 0.75 * smoothstep(0.7, 1, f) ? 0 : 1;
-        else if (onMain && f < 1.35 && dc < 0.94 * R - 40) u = r() < 0.6 ? 1 : 0;
-        if (u === 1 && dc > 200 && r() < 0.08) u = 2;
-        use.set(bkey(kx, ky), u);
-      }
-    }
-    const built = (kx: number, ky: number) => use.get(bkey(kx, ky)) === 1;
-    for (let k = -nK; k <= nK; k++) {
-      for (const axis of [0, 1]) {
-        const c = streetAt(axis, k);
-        // Streets run through the built-up blocks on either side; the main streets carry on beyond the town as lit
-        // arterials for a few hundred metres.
-        const main = k === 0;
-        let lo = Infinity, hi = -Infinity;
-        for (let j = -nK; j < nK; j++) {
-          if (!(built(axis === 0 ? k - 1 : j, axis === 0 ? j : k - 1) || built(axis === 0 ? k : j, axis === 0 ? j : k))) continue;
-          lo = Math.min(lo, streetAt(1 - axis, j) - 10);
-          hi = Math.max(hi, streetAt(1 - axis, j + 1) + 10);
-        }
-        if (main) {
-          const reach = (axis === 0 ? edgeR(c, 0) : edgeR(0, c)) + 260;
-          lo = Math.min(lo, -reach);
-          hi = Math.max(hi, reach);
-        }
-        if (!(hi - lo > 60)) continue;
-        // Lighting by road class: brighter, closer-spaced lamps on the main and collector streets, dimmer and
-        // sparser on residential streets (a few unlit, more so toward the edge of town); sodium on older streets,
-        // 4000 K LED where re-lamped. Lamps stand only beside built-up blocks (and all along the main streets).
-        const cls = main ? STREET_CLASSES.main : Math.abs(k) % 3 === 0 ? STREET_CLASSES.collector : STREET_CLASSES.residential;
-        const outer = Math.min(1, Math.abs(c) / R);
-        const lit = r() < cls.litShare * (1 - 0.6 * outer * outer * (cls === STREET_CLASSES.residential ? 1 : 0));
-        const spacing = cls.spacing * (0.85 + 0.3 * r());
-        const first = 6 + r() * (spacing - 6);
-        const led = r() < cls.ledShare;
-        const cd = cls.cd * (0.8 + 0.4 * r());
-        const at = (t: number) => (axis === 0 ? toNE(c, t) : toNE(t, c));
-        const litAt = (t: number) => {
-          if (!lit) return false;
-          if (main) return true;
-          const j = blockAt(1 - axis, t);
-          return axis === 0 ? built(k - 1, j) || built(k, j) : built(j, k - 1) || built(j, k);
-        };
-        // Split the street into lit and unlit stretches (the road material draws a lit stretch's pools all along).
-        const origin = at(lo);
-        const STEP = 10;
-        let t0 = lo, state = litAt(lo + STEP / 2);
-        for (let t = lo + STEP; ; t += STEP) {
-          const end = t >= hi;
-          const next = end ? state : litAt(t + STEP / 2);
-          if (end || next !== state) {
-            const te = Math.min(t, hi);
-            addRoads(roadRuns(at(t0), at(te), 10, true), state ? { origin, first, spacing, scale: cd / STREET_REFERENCE_CD, led } : undefined);
-            if (state) {
-              const j0 = Math.ceil((t0 - lo - first) / spacing);
-              for (let j = Math.max(j0, 0); lo + first + j * spacing < te - 5; j++) {
-                const off = (j % 2 ? 1 : -1) * 4.5;
-                const s = lo + first + j * spacing;
-                const p = axis === 0 ? toNE(c + off, s) : toNE(s, c + off);
-                if (!buildable(p.n, p.e) || nearAirport(p.n, p.e, 150)) continue;
-                lamp(p.n, p.e, STREET_POLE, led ? LIGHT_COLORS.led4000 : LIGHT_COLORS.sodium, cd);
-              }
-            }
-            t0 = te;
-            state = next;
-          }
-          if (end) break;
-        }
-      }
-    }
-    // Buildings on lots around each built-up block's perimeter; denser and taller toward the centre.
-    const litLots: { x: number; y: number; w: number; d: number }[] = [];
-    for (let kx = -nK; kx < nK; kx++) {
-      for (let ky = -nK; ky < nK; ky++) {
-        if (!built(kx, ky)) continue;
-        const x0 = streetAt(0, kx), x1 = streetAt(0, kx + 1), y0 = streetAt(1, ky), y1 = streetAt(1, ky + 1);
-        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, bw = x1 - x0, bh = y1 - y0;
-        const dc = Math.hypot(cx, cy);
-        const er = Math.max(edgeR(cx, cy), dc);
-        const core = dc < 200;
-        // A few core blocks are commercial: a floodlit car park in the middle of the block.
-        if (core && r() < 0.35) litLots.push({ x: cx, y: cy, w: bw - 34, d: bh - 34 });
-        const lot = core ? 22 : 18;
-        for (let side = 0; side < 4; side++) {
-          const len = side < 2 ? bw : bh;
-          for (let t = -len / 2 + 12; t <= len / 2 - 12; t += lot) {
-            if (r() > (core ? 0.95 : 0.9 - (dc / er) * 0.5)) continue;
-            const inset = core ? 13 : 12;
-            const lx = side < 2 ? t : (side === 2 ? -1 : 1) * (bw / 2 - inset);
-            const ly = side < 2 ? (side === 0 ? -1 : 1) * (bh / 2 - inset) : t;
-            const p = toNE(cx + lx, cy + ly);
-            if (!buildable(p.n, p.e) || nearAirport(p.n, p.e, 150)) continue;
-            const facing = angle + (side < 2 ? 0 : Math.PI / 2);
-            if (core) {
-              placed.push({ north: p.n, east: p.e, rot: facing, w: 16 + r() * 8, d: 12 + r() * 6, h: 3.4 * (2 + Math.floor(r() * 3)), color: pick([0xc8b8a0, 0xa89080, 0xd0d0c8, 0x9a8a7a, 0xb8a890]), windows: true });
-            } else {
-              const w = 9 + r() * 4, d = 8 + r() * 3;
-              placed.push({ north: p.n, east: p.e, rot: facing, w, d, h: r() < 0.3 ? 5.6 : 3.0, color: pick(houseWall), roof: { h: 2 + r() * 1.5, color: pick(roofCols) }, windows: true });
+    const plan = planTown(town, heightAt, r);
+    const { toNE, blockAt, built } = plan;
+    const R = TOWN_RADIUS;
+    townInfo = { north: town.north, east: town.east, angle: plan.angle, radius: R };
+    placed.push(...plan.parts);
+    cars = plan.cars;
+    for (const { axis, c, lo, hi, k, main, lit, spacing, first, led, cd } of plan.streets) {
+      const at = (t: number) => (axis === 0 ? toNE(c, t) : toNE(t, c));
+      const litAt = (t: number) => {
+        if (!lit) return false;
+        if (main) return true;
+        const j = blockAt(1 - axis, t);
+        return axis === 0 ? built(k - 1, j) || built(k, j) : built(j, k - 1) || built(j, k);
+      };
+      // Split the street into lit and unlit stretches (the road material draws a lit stretch's pools all along).
+      const origin = at(lo);
+      const STEP = 10;
+      let t0 = lo, state = litAt(lo + STEP / 2);
+      for (let t = lo + STEP; ; t += STEP) {
+        const end = t >= hi;
+        const next = end ? state : litAt(t + STEP / 2);
+        if (end || next !== state) {
+          const te = Math.min(t, hi);
+          addRoads(roadRuns(at(t0), at(te), 10, true), state ? { origin, first, spacing, scale: cd / STREET_REFERENCE_CD, led } : undefined);
+          if (state) {
+            const j0 = Math.ceil((t0 - lo - first) / spacing);
+            for (let j = Math.max(j0, 0); lo + first + j * spacing < te - 5; j++) {
+              const off = (j % 2 ? 1 : -1) * 4.5;
+              const s = lo + first + j * spacing;
+              const p = axis === 0 ? toNE(c + off, s) : toNE(s, c + off);
+              if (!buildable(p.n, p.e) || nearAirport(p.n, p.e, 150)) continue;
+              lamp(p.n, p.e, STREET_POLE, led ? LIGHT_COLORS.led4000 : LIGHT_COLORS.sodium, cd);
             }
           }
+          t0 = te;
+          state = next;
         }
+        if (end) break;
       }
     }
     // Commercial car parks: a grid of tall metal-halide / LED area lights, much brighter than the streets.
-    for (const l of litLots) {
+    for (const l of plan.litLots) {
       for (const fx of [-0.3, 0.3]) {
         for (const fy of [-0.3, 0.3]) {
           const p = toNE(l.x + fx * l.w, l.y + fy * l.d);
@@ -387,9 +235,9 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     const pHouse = at(0, 0), pBarn = at(28, 6), pShed = at(24, -18);
     if (!buildable(pHouse.north, pHouse.east, 22) || !buildable(pBarn.north, pBarn.east, 22) || !buildable(pShed.north, pShed.east, 22)) continue;
     farms.push({ n, e });
-    placed.push({ ...pHouse, rot, w: 11, d: 9, h: 5.6, color: pick(houseWall), roof: { h: 2.6, color: pick(roofCols) }, windows: true });
-    placed.push({ ...pBarn, rot, w: 16 + r() * 8, d: 12 + r() * 4, h: 6, color: new THREE.Color(r() < 0.5 ? 0x7a2a20 : 0x8a8a84), roof: { h: 4, color: new THREE.Color(0x4a4a4c) }, windows: false });
-    if (r() < 0.7) placed.push({ ...pShed, rot, w: 22, d: 10, h: 4.5, color: new THREE.Color(0x9a9a94), roof: { h: 1.5, color: new THREE.Color(0x5a5a5c) }, windows: false });
+    placed.push({ ...pHouse, rot, w: 11, d: 9, h: 5.6, color: pick(WALLS), roof: { h: 2.6, color: pick(ROOFS), shape: 'gable' }, windows: true });
+    placed.push({ ...pBarn, rot, w: 16 + r() * 8, d: 12 + r() * 4, h: 6, color: r() < 0.5 ? 0x7a2a20 : 0x8a8a84, roof: { h: 4, color: 0x4a4a4c, shape: 'gable' }, windows: false });
+    if (r() < 0.7) placed.push({ ...pShed, rot, w: 22, d: 10, h: 4.5, color: 0x9a9a94, roof: { h: 1.5, color: 0x5a5a5c, shape: 'gable' }, windows: false });
     // Farm track to the nearest road point within 1.5 km (a town street or a regional road).
     let nearest: { n: number; e: number } | null = null, nd = 1500;
     const here = worldPoint(n, e, 0);
@@ -405,130 +253,15 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
     lights.push({ position: worldPoint(at(8, 6).north, at(8, 6).east, 5), colorA: LIGHT_COLORS.window, lens: 0.3, cd: 1500, cdDay: 0, height: 5 });
   }
 
-  // --- Villages (terrain/roads.ts villageSites): houses facing the regional roads that meet at each one, a core of
-  // larger buildings (hall, store, pub, garage) and a church round the crossroads, two side lanes with houses along
-  // them, and street lights through the middle. The lanes leave the main road square from one point, as a
-  // crossroads, and each ends in a cul-de-sac: a round turning head just past its last houses, with more houses
-  // facing it. Each village draws from its own random stream.
+  // --- Villages (townPlan.ts planVillage): their buildings, the lamps through the middle, and the side lanes.
   const heads: { n: number; e: number }[] = [];
-  // Each road's bounding box, so a village only walks the roads that reach it.
-  const roadBoxes = regionalRoads().map((l) => {
-    let n0 = Infinity, n1 = -Infinity, e0 = Infinity, e1 = -Infinity;
-    for (let i = 0; i < l.north.length; i++) {
-      n0 = Math.min(n0, l.north[i]); n1 = Math.max(n1, l.north[i]);
-      e0 = Math.min(e0, l.east[i]); e1 = Math.max(e1, l.east[i]);
-    }
-    return { l, n0, n1, e0, e1 };
-  });
   villageSites().forEach((v, vi) => {
-    const reach = v.radius + 60;
-    const nearRoads = roadBoxes.filter((b) => v.north > b.n0 - reach && v.north < b.n1 + reach && v.east > b.e0 - reach && v.east < b.e1 + reach).map((b) => b.l);
-    const vr = rng(seeded(9100 + vi));
-    const vpick = (list: number[]) => new THREE.Color(list[Math.floor(vr() * list.length)]);
-    const R = v.radius;
-    const ph = vr() * 6.3;
-    const edge = (b: number) => R * (0.8 + 0.12 * Math.sin(2 * b + ph) + 0.08 * Math.sin(3 * b + 2 * ph));
-    // The crossroads: the point of the regional roads nearest the centre, and the road's bearing there.
-    let jn = v.north, je = v.east, b0 = 0, best = Infinity;
-    for (const l of nearRoads) {
-      for (let i = 0; i + 1 < l.north.length; i++) {
-        const dn = l.north[i + 1] - l.north[i], de = l.east[i + 1] - l.east[i];
-        const l2 = dn * dn + de * de;
-        if (l2 < 1e-6) continue;
-        const t = Math.max(0, Math.min(1, ((v.north - l.north[i]) * dn + (v.east - l.east[i]) * de) / l2));
-        const n = l.north[i] + dn * t, e = l.east[i] + de * t;
-        const d = Math.hypot(n - v.north, e - v.east);
-        if (d < best) { best = d; jn = n; je = e; b0 = Math.atan2(de, dn); }
-      }
-    }
-    // The lanes, square to the road from the crossroads: their centre lines (from the road's edge) and turning heads.
-    const lanes: { a: number; len: number; head: { n: number; e: number } | null }[] = [];
-    const laneSegs: [number, number, number, number][] = [];
-    const villageHeads: { n: number; e: number }[] = [];
-    for (const side of [-1, 1]) {
-      const a = b0 + side * Math.PI / 2 + (vr() - 0.5) * 0.1;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      // As far as it can go (up to 100-160 m) before it would meet another road, water or a steep bank.
-      const want = 100 + vr() * 60;
-      let len = 3;
-      while (len < want) {
-        const n = jn + ca * (len + 4), e = je + sa * (len + 4);
-        if (len > 40 && onRoadVerge(n, e, 10)) break;
-        if (!buildable(n, e) || nearAirport(n, e, 150)) break;
-        len += 4;
-      }
-      // The houses decide where the lane stops: its carriageway ends a little past the last pair, in the head.
-      len -= HEAD_RADIUS + 14;
-      if (len < 50) { lanes.push({ a, len: 0, head: null }); continue; }
-      const head = { n: jn + ca * (len + 10), e: je + sa * (len + 10) };
-      lanes.push({ a, len: len + 10, head });
-      laneSegs.push([jn, je, head.n, head.e]);
-      villageHeads.push(head);
-    }
-    const laneClear = (n: number, e: number, clear: number) =>
-      laneSegs.every(([an, ae, bn, be]) => {
-        const dn = bn - an, de = be - ae;
-        const t = Math.max(0, Math.min(1, ((n - an) * dn + (e - ae) * de) / (dn * dn + de * de)));
-        return Math.hypot(n - an - dn * t, e - ae - de * t) >= clear;
-      }) && villageHeads.every((h) => Math.hypot(n - h.n, e - h.e) >= HEAD_RADIUS + clear - 3);
-    const lotFree = (n: number, e: number, clear = 11) => buildable(n, e) && !nearAirport(n, e, 150) && !onRoadVerge(n, e, 3) && laneClear(n, e, clear);
-    // Buildings placed so far (centre and half diagonal), so none overlaps another.
-    const taken: { n: number; e: number; r: number }[] = [];
-    const site = (p: Placed) => {
-      const r = 0.5 * Math.hypot(p.w, p.d);
-      if (taken.some((t) => Math.hypot(t.n - p.north, t.e - p.east) < t.r + r + 2)) return;
-      taken.push({ n: p.north, e: p.east, r });
-      placed.push(p);
-    };
-    const house = (n: number, e: number, rot: number, core: boolean) => {
-      if (core) {
-        site({ north: n, east: e, rot, w: 14 + vr() * 7, d: 10 + vr() * 5, h: 3.6 + vr() * 3, color: vpick([0xd8d0c0, 0xc8b8a0, 0xb8a890, 0xe0dcd0]), roof: { h: 1.8 + vr() * 1.4, color: vpick(roofCols) }, windows: true });
-      } else {
-        site({ north: n, east: e, rot, w: 9 + vr() * 4, d: 8 + vr() * 3, h: vr() < 0.25 ? 5.6 : 3.0, color: vpick(houseWall), roof: { h: 2 + vr() * 1.5, color: vpick(roofCols) }, windows: true });
-      }
-    };
-    // Houses along the regional roads, both sides, thinning toward the edge.
-    for (const l of nearRoads) {
-      let step = 24 + vr() * 8;
-      for (let i = 0; i + 1 < l.north.length; i++) {
-        const dn = l.north[i + 1] - l.north[i], de = l.east[i + 1] - l.east[i];
-        const len = Math.hypot(dn, de);
-        if (len < 1e-3) continue;
-        for (let t = 0; t < len; t += 4) {
-          const n = l.north[i] + (dn * t) / len, e = l.east[i] + (de * t) / len;
-          const dc = Math.hypot(n - v.north, e - v.east);
-          if (dc > R + 30) continue;
-          step -= 4;
-          if (step > 0) continue;
-          step = 24 + vr() * 8;
-          const b = Math.atan2(de, dn);
-          const core = dc < R * 0.35;
-          for (const side of [-1, 1]) {
-            if (vr() > (core ? 0.95 : 0.95 - 0.4 * (dc / R))) continue;
-            if (dc > edge(Math.atan2(e - v.east, n - v.north))) continue;
-            const off = core ? 18 : 15 + vr() * 4;
-            const hn = n + Math.cos(b + side * Math.PI / 2) * off, he = e + Math.sin(b + side * Math.PI / 2) * off;
-            if (lotFree(hn, he, core ? 13 : 11)) house(hn, he, b, core);
-          }
-          // Street lights through the middle of the village, on one side (not in a lane's mouth or riverbed).
-          const ln = n + Math.cos(b + Math.PI / 2) * 6, le = e + Math.sin(b + Math.PI / 2) * 6;
-          if (dc < R * 0.6 && laneClear(ln, le, 6) && clearOfWaterAndBed(ln, le, 0.5, 8)) lamp(ln, le, STREET_POLE, LIGHT_COLORS.sodium, 6000);
-        }
-      }
-    }
-    // The church: set back on its own plot near the crossroads, gable to the road, with a tall steep roof, clear of
-    // the lanes.
-    for (let k = 0; k < 12; k++) {
-      const a = b0 + (k % 2 ? 1 : -1) * Math.PI / 2 + (vr() - 0.5) * 1.6;
-      const dc = 45 + vr() * 40;
-      const n = v.north + Math.cos(a) * dc, e = v.east + Math.sin(a) * dc;
-      if (!lotFree(n, e, 18)) continue;
-      if (taken.some((t) => Math.hypot(t.n - n, t.e - e) < t.r + 13)) continue;
-      site({ north: n, east: e, rot: b0 + Math.PI / 2, w: 20, d: 10, h: 5.5, color: new THREE.Color(0xe8e4dc), roof: { h: 5.5, color: new THREE.Color(0x5a5c60) }, windows: true });
-      break;
-    }
-    // The lanes: carriageway from the main road's edge to the head, lamps, houses along both sides and round the head.
-    for (const { a, len, head } of lanes) {
+    const plan = planVillage(v, vi, heightAt);
+    const { n: jn, e: je } = plan.junction;
+    placed.push(...plan.parts);
+    for (const l of plan.lamps) lamp(l.n, l.e, STREET_POLE, LIGHT_COLORS.sodium, 6000);
+    // The lanes: carriageway from the main road's edge to the head, and lamps.
+    for (const { a, len, head } of plan.lanes) {
       if (!head) continue;
       const ca = Math.cos(a), sa = Math.sin(a);
       const sn = jn + ca * (ROAD_HALF_WIDTH[ROAD_KIND_SEALED] - 0.5), se = je + sa * (ROAD_HALF_WIDTH[ROAD_KIND_SEALED] - 0.5);
@@ -539,21 +272,6 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
         const off = (j % 2 ? 1 : -1) * 4.5;
         const ln = sn + ca * t + Math.cos(a + Math.PI / 2) * off, le = se + sa * t + Math.sin(a + Math.PI / 2) * off;
         if (clearOfWaterAndBed(ln, le, 0.5, 8)) lamp(ln, le, STREET_POLE, LIGHT_COLORS.sodium, STREET_CLASSES.residential.cd);
-      }
-      const onLane = (n: number, e: number) => buildable(n, e) && !nearAirport(n, e, 150) && !onRoadVerge(n, e, 3);
-      for (let t = 26; t < len - 14; t += 26 + vr() * 6) {
-        const n = jn + ca * t, e = je + sa * t;
-        for (const s2 of [-1, 1]) {
-          if (vr() < 0.15) continue;
-          const hn = n + Math.cos(a + s2 * Math.PI / 2) * 14, he = e + Math.sin(a + s2 * Math.PI / 2) * 14;
-          if (onLane(hn, he)) house(hn, he, a, false);
-        }
-      }
-      // Round the head: three houses facing it, across its far side.
-      for (const k of [-1, 0, 1]) {
-        const g = a + k * 1.05;
-        const hn = head.n + Math.cos(g) * (HEAD_RADIUS + 13), he = head.e + Math.sin(g) * (HEAD_RADIUS + 13);
-        if (onLane(hn, he)) house(hn, he, g + Math.PI / 2, false);
       }
     }
   });
@@ -572,6 +290,8 @@ export function buildValley(heightAt: HeightFn, shared: SharedUniforms, roadMate
   const bridges = buildBridges(heightAt);
   if (bridges.mesh) group.add(bridges.mesh);
   materials.push(bridges.material);
+
+  if (cars.length) group.add(carMesh(cars, built.poleMaterial, heightAt));
 
   // Street-light poles.
   const poleMesh = new THREE.InstancedMesh(new GeometryBatch().add(cylGeo(0.07, 0.1, 1, 6), placement(0, 0.5, 0), 0x8a8e92).build(), built.poleMaterial, Math.max(poles.length, 1));
@@ -598,11 +318,7 @@ export const STREET_REFERENCE_CD = 8000;
  * Street lighting by road class: peak intensity (cd), nominal spacing (m, lamps alternate sides), share of streets
  * lit at all and share re-lamped with 4000 K LEDs (the rest high-pressure sodium).
  */
-export const STREET_CLASSES = {
-  main: { cd: 12000, spacing: 34, litShare: 1, ledShare: 0.35 },
-  collector: { cd: 9000, spacing: 45, litShare: 1, ledShare: 0.3 },
-  residential: { cd: 4500, spacing: 58, litShare: 0.8, ledShare: 0.2 },
-} as const;
+export { STREET_CLASSES };
 
 /** Illuminance map of the town's street and area lighting (see townGlowMap), shared by the ground glow and the walls. */
 interface GlowMap {
@@ -867,6 +583,37 @@ function headMesh(heads: { n: number; e: number }[], material: THREE.Material, h
   return mesh;
 }
 
+/** The town's parked cars: a body in the car's colour, dark glass and a roof, seated on the ground's slope. */
+function carMesh(cars: Car[], material: THREE.Material, heightAt: HeightFn): THREE.InstancedMesh {
+  const cabin = new THREE.BoxGeometry(1.5, 0.52, 2.2).translate(0, 1.06, -0.15);
+  const p = cabin.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.1) p.setXYZ(i, p.getX(i) * 0.86, p.getY(i), -0.15 + (p.getZ(i) + 0.15) * 0.7);
+  const geo = new GeometryBatch()
+    .add(new THREE.BoxGeometry(1.76, 0.58, 4.3), placement(0, 0.51, 0), 0xffffff)
+    .add(cabin, placement(0, 0, 0), 0x1a1e22)
+    .add(new THREE.BoxGeometry(1.27, 0.04, 1.5), placement(0, 1.33, -0.15), 0xffffff)
+    .add(new THREE.BoxGeometry(1.66, 0.34, 3.3), placement(0, 0.17, 0), 0x101112)
+    .build();
+  const mesh = new THREE.InstancedMesh(geo, material, cars.length);
+  const m = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3(), col = new THREE.Color();
+  cars.forEach((c, i) => {
+    const dn = Math.cos(c.rot), de = Math.sin(c.rot);
+    const h = (a: number, b: number) => heightAt(c.north + a * dn - b * de, c.east + a * de + b * dn);
+    z.set(de * 4, h(2, 0) - h(-2, 0), -dn * 4).normalize();
+    x.set(dn * 2, h(0, 1) - h(0, -1), de * 2).normalize();
+    y.crossVectors(z, x).normalize();
+    if (y.y < 0) y.negate();
+    x.crossVectors(y, z);
+    m.makeBasis(x, y, z).setPosition(c.east, h(0, 0) + 0.03, -c.north);
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, col.set(c.color));
+  });
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.computeBoundingSphere();
+  mesh.name = 'valley-cars';
+  return mesh;
+}
+
 /** Unit gable prism: x, z in [-0.5, 0.5], y in [0, 1], ridge along z. Rendered double-sided. */
 function gableGeometry(): THREE.BufferGeometry {
   const L = [-0.5, 0], T = [0, 1], R = [0.5, 0];
@@ -879,11 +626,23 @@ function gableGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Unit hipped roof on the same footprint and height as the gable prism, its ridge shortened by HIP_INSET at both ends. */
+const HIP_INSET = 0.34;
+function hipGeometry(): THREE.BufferGeometry {
+  const a = [-0.5, 0, -0.5], b = [0.5, 0, -0.5], c = [0.5, 0, 0.5], d = [-0.5, 0, 0.5];
+  const p = [0, 1, -0.5 + HIP_INSET], q = [0, 1, 0.5 - HIP_INSET];
+  const tri = [d, c, q, b, a, p, a, d, q, a, q, p, c, b, p, c, p, q].flat();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /**
  * Instanced walls (unit box, base at y = 0) and roofs. Each wall instance carries its sunken depth so the
  * window grid starts at ground level, and a random seed for which windows are lit.
  */
-function buildingMeshes(placed: Placed[], heightAt: HeightFn, shared: SharedUniforms, glow: GlowMap | null) {
+function buildingMeshes(placed: Part[], heightAt: HeightFn, shared: SharedUniforms, glow: GlowMap | null) {
   const wallGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const n = placed.length;
   const info = new Float32Array(n * 3);
@@ -891,9 +650,13 @@ function buildingMeshes(placed: Placed[], heightAt: HeightFn, shared: SharedUnif
   const roofMat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
   const poleMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.6 });
   const walls = new THREE.InstancedMesh(wallGeo, wallMat, n);
-  const roofs = new THREE.InstancedMesh(gableGeometry(), roofMat, n);
+  const nHip = placed.filter((b) => b.roof?.shape === 'hip').length;
+  const roofs = new THREE.InstancedMesh(gableGeometry(), roofMat, n - nHip);
+  const hips = new THREE.InstancedMesh(hipGeometry(), roofMat, Math.max(nHip, 1));
+  const flat = new Float32Array(n * 3);
+  const col = new THREE.Color();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  let nr = 0;
+  let nr = 0, nh = 0;
   placed.forEach((b, i) => {
     const c = Math.cos(b.rot), sn = Math.sin(b.rot);
     let lo = Infinity, hi = -Infinity;
@@ -907,23 +670,29 @@ function buildingMeshes(placed: Placed[], heightAt: HeightFn, shared: SharedUnif
     q.setFromAxisAngle(up, -b.rot);
     m.compose(base, q, s.set(b.d, b.h + sink, b.w));
     walls.setMatrixAt(i, m);
-    walls.setColorAt(i, b.color);
+    walls.setColorAt(i, col.set(b.color));
+    col.set(b.flat ?? b.color).toArray(flat, i * 3);
     info.set([sink, b.windows ? 1 : 0, (i * 0.6180339) % 1], i * 3);
     if (b.roof) {
       m.compose(base.clone().setY(base.y + b.h + sink), q, s.set(b.d + 0.7, b.roof.h, b.w + 0.7));
-      roofs.setMatrixAt(nr, m);
-      roofs.setColorAt(nr++, b.roof.color);
+      const hip = b.roof.shape === 'hip';
+      const mesh = hip ? hips : roofs, k = hip ? nh++ : nr++;
+      mesh.setMatrixAt(k, m);
+      mesh.setColorAt(k, col.set(b.roof.color));
     }
   });
   roofs.count = nr;
+  hips.count = nh;
+  wallGeo.setAttribute('aFlat', new THREE.InstancedBufferAttribute(flat, 3));
   wallGeo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 3));
-  for (const im of [walls, roofs]) {
+  for (const im of [walls, roofs, hips]) {
     im.castShadow = im.receiveShadow = true;
     im.computeBoundingSphere();
   }
   walls.name = 'valley-walls';
   roofs.name = 'valley-roofs';
-  return { meshes: [walls, roofs], materials: [wallMat, roofMat, poleMaterial], poleMaterial };
+  hips.name = 'valley-hips';
+  return { meshes: nh > 0 ? [walls, roofs, hips] : [walls, roofs], materials: [wallMat, roofMat, poleMaterial], poleMaterial };
 }
 
 /** Wall material with the procedural window grid; needs the per-instance aInfo attribute (sink, windows, seed). */
@@ -934,7 +703,7 @@ function windowedWallMaterial(shared: SharedUniforms, glow: GlowMap | null): THR
     shader.uniforms.uNight = shared.uNight;
     if (glowU) Object.assign(shader.uniforms, glowU);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aInfo;\nattribute vec3 aFlat;\nvarying vec3 vFlat;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -943,14 +712,18 @@ function windowedWallMaterial(shared: SharedUniforms, glow: GlowMap | null): THR
         // facade coordinates in metres: horizontal along the wall, height above ground; z = 1 on walls with windows
         float horiz = abs(normal.x) > 0.5 ? position.z * sc.z : position.x * sc.x;
         vFacade = vec3(horiz, position.y * sc.y - aInfo.x, abs(normal.y) < 0.5 ? aInfo.y : 0.0);
-        vSeed = aInfo.z;`,
+        vSeed = aInfo.z;
+        vFlat = aFlat;
+        vTop = step(0.5, normal.y);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;\n${glow ? GLOW_PARS : ''}
+      .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec3 vFlat;\nvarying float vTop;\nvarying vec3 vFacade;\nflat varying float vSeed;\nvarying vec3 vTownWorld;\n${glow ? GLOW_PARS : ''}
 float hashW(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        // A flat roof: its own covering, not the walls' paint.
+        if (vTop > 0.5) diffuseColor.rgb = vFlat;
         float win = 0.0, lit = 0.0;
         if (vFacade.z > 0.5 && vFacade.y > 0.6) {
           vec2 cell = floor(vec2(vFacade.x / 3.0, vFacade.y / 2.8));
