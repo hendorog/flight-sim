@@ -11,13 +11,13 @@
 // and the air speed over the glass (the true airspeed, or a nose propeller's slipstream). Layers, each on a hashed grid on the glass (pcg4d, Jarzynski and Olano 2020), at most one
 // cell read per layer:
 //   fine drops the look of a wet windscreen (owner's video of a C172 landing in rain, 2026-12-30): drops about 1 mm
-//              across by the hundred, three layers in the airflow chart, two that sit and creep and one that slides
-//              with the phase. Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
+//              across by the hundred, four layers in the airflow chart, two that sit and creep and two that slide
+//              with the phase (from an idling engine's slipstream on; few at speed, where they would only flicker). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
 //              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
 //              pixel, so the grain does not shimmer
 //   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
-//              replaced; they give way in the least slipstream to two layers of beads driven up the glass (the smaller at
-//              0.6 of the phase), few of which are left at speed; sitting beads stay in the aerodynamic shadow (the
+//              replaced; they give way in the least slipstream to the sliding fine drops and a few beads driven with
+//              them; sitting beads stay in the aerodynamic shadow (the
 //              window ending within SHADOW_SILL_M below the pixel or SHADOW_POST_M to either side)
 //   runners    parked, no slipstream: a heavy drop (RUNNER_R_M) per cell of RUNNER_COL_M x RUNNER_CELL_M of the gravity
 //              chart, sliding by the phase in stick-slip down a wandering path fixed on the glass, a rill behind it;
@@ -467,7 +467,7 @@ void main() {
                    max(glassEnds(vUv - uvRight * m, suv - scrRight * m, vViewZ), glassEnds(vUv + uvRight * m, suv + scrRight * m, vViewZ)));
     }
     // The sitting drops give way to sliding ones already in an idling engine's slipstream.
-    float still = max(1.0 - smoothstep(0.02, 0.25, uAirShare), 0.85 * shadow);
+    float still = max(1.0 - smoothstep(0.02, 0.15, uAirShare), 0.85 * shadow);
     // Runners (parked and slow): a heavy drop sliding down a path fixed on the glass, taking up the beads in its way.
     // The glass behind it is clear and beads over again along the cell. Gravity chart.
     setChart(gBg, gAg, Nw);
@@ -513,15 +513,17 @@ void main() {
     // The fine drops: two sizes that sit and creep, and one that slides with the flow.
     // Patchy, not evenly strewn.
     float many = uWet * (0.3 + 0.9 * sqrt(uRain)) * (0.85 + 0.35 * sin(qa.x * 31.0 + 3.0 * sin(qa.y * 17.0)) * sin(qa.y * 23.0 + 2.0 * sin(qa.x * 13.0)));
-    float live = mix(6.0, 1.3, uAirShare);
-    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many, 0.0009, live, uAirShare, pxM);
-    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many, 0.0015, 1.4 * live, uAirShare, pxM);
-    if (uAirShare > 0.0) fineDrops(vec2(qa.x + 0.47, qa.y - uRunPhase), vec2(0.0055, ${(RUN_WRAP_M / 512).toFixed(6)}), 23u, 0.6 * many * smoothstep(0.0, 0.15, uAirShare), 0.0012, 2.0 * live, 0.0, pxM);
-    // Beads driven up the glass, from an idling engine's slipstream on; the small ones lag. At speed few are left.
-    float driven = uWet * smoothstep(0.02, 0.2, uAirShare) * mix(1.0, 0.12, smoothstep(0.3, 0.9, uAirShare));
-    if (driven > 0.0) {
-      beads(vec2(qa.x + 0.19, qa.y - 0.6 * uRunPhase), ${(RUN_WRAP_M * 0.6 / 512).toFixed(8)}, 25u, 0.75 * driven, pxM);
-      beads(vec2(qa.x + 0.61, qa.y - uRunPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.4 * driven, pxM);
+    float live = mix(7.0, 4.0, uAirShare);
+    // Sliding drops: at speed they would cross many pixels a frame and only flicker, so few are left.
+    float sliding = smoothstep(0.0, 0.15, uAirShare) * mix(1.0, 0.08, smoothstep(0.3, 0.8, uAirShare));
+    float sit = 1.0 - 0.8 * sliding;
+    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many * sit, 0.0009, live, uAirShare, pxM);
+    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many * sit, 0.0012, 1.4 * live, uAirShare, pxM);
+    if (sliding > 0.0) {
+      fineDrops(vec2(qa.x + 0.47, qa.y - uRunPhase), vec2(0.0055, ${(RUN_WRAP_M / 512).toFixed(6)}), 23u, 1.1 * many * sliding, 0.0013, 2.0 * live, 0.0, pxM);
+      fineDrops(vec2(qa.x + 0.19, qa.y - 0.6 * uRunPhase), vec2(0.0042, ${(RUN_WRAP_M * 0.6 / 512).toFixed(8)}), 25u, 1.1 * many * sliding, 0.0011, 2.0 * live, 0.0, pxM);
+      // A few larger beads among them.
+      beads(vec2(qa.x + 0.61, qa.y - uRunPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding, pxM);
     }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
     float hit = uWet * mix(0.35, 1.0, uAirShare);
