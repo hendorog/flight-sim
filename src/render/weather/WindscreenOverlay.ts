@@ -10,17 +10,16 @@
 // drops' phase) follows the precipitation at the aircraft (ctx.weatherFx.precip; at the camera on pages without it)
 // and the air speed over the glass (the true airspeed, or a nose propeller's slipstream). Layers, each on a hashed grid on the glass (pcg4d, Jarzynski and Olano 2020), at most one
 // cell read per layer:
-//   fine drops the look of a wet windscreen (owner's video of a C172 landing in rain, 2026-12-30): drops about 1 mm
-//              across by the hundred, four layers in the airflow chart, two that sit and creep and two that slide
-//              with the phase (from an idling engine's slipstream on, faster with more air: grainSpeedMs). Each shows a wide view of the scene above it (0.7 of them) or below, so they are bright
-//              grains over trees and ground and hardly show against the sky; patchy; cover keeps a drop's area below a
-//              pixel, so the grain does not shimmer
-//   mist       the finest spray: a pale mottled veil fixed on the glass (MIST_VEIL), by the rain and not by the air
-//   tracks     drops that land, run a short way up the glass, faster with more air, and stop; each wipes the mist from
-//              its path, which stays where it is and mists over again (owner's close-up of the landing video)
+//   stuck      the mist on a wet windscreen: rain splatters into small drops that stick, by the thousand, on three grids
+//              (1.2, 2.1 and 3.4 mm). They never move. Each shows a wide view of the scene above it (0.7 of them) or
+//              below: bright grains over trees and ground, hardly seen against the sky; the ones too small to draw are
+//              a thin veil of the low sky's light (MIST_VEIL). No drop larger than uCrit sits in the airflow
+//   streams    a drop larger than uCrit (WindscreenWater.critM, smaller with more air) runs up the glass, takes up the
+//              drops in its path, so grows, and does not stop before the edge. Its track stays where it is on the
+//              glass, clear and a little darker, and new splatter fills it drop by drop. Nothing moves at any speed
+//              in between: a drop sticks or streams (owner's description from landing videos in rain)
 //   beads      two grids (3.6 and 7.5 mm) in the gravity chart: drops that sit and grow, each living DROP_LIFE_S then
-//              replaced; they give way in the least slipstream to the sliding fine drops and a few beads driven with
-//              them; sitting beads stay in the aerodynamic shadow (the
+//              replaced; they give way in the least slipstream to the stuck drops and the streams; sitting beads stay in the aerodynamic shadow (the
 //              window ending within SHADOW_SILL_M below the pixel or SHADOW_POST_M to either side)
 //   runners    parked, no slipstream: a heavy drop (RUNNER_R_M) per cell of RUNNER_COL_M x RUNNER_CELL_M of the gravity
 //              chart, sliding by the phase in stick-slip down a wandering path fixed on the glass, a rill behind it;
@@ -116,8 +115,8 @@ export const SMEAR_M: readonly [number, number] = [0.001, 0.004];
 /** Share of the direction away from the glazing's centre line added to the airflow in the hail's frame. */
 export const STREAM_OUTWARD = 0.4;
 /** Density of the small beads that stay on the glass at speed. */
-/** Share of the view the mist on the wet glass hides, at full rain. */
-export const MIST_VEIL = 0.3;
+/** Share of the view hidden by the stuck drops too small to draw one by one, at full rain. */
+export const MIST_VEIL = 0.2;
 export const BEAD_FLYING_SHARE = 0.05;
 /** Scene within this depth behind the glass is the airframe holding it: no water drawn over it or shown through drops, m. */
 export const BACKING_M = 0.15;
@@ -170,6 +169,7 @@ uniform float uSlush;
 uniform float uTime;
 uniform float uRunPhase;
 uniform float uGrainPhase;
+uniform float uCrit;          // radius above which the air moves a drop, m
 uniform vec3 uAmbient;
 uniform vec3 uVeil;           // light of the low sky, the colour of the mist on the glass
 uniform vec3 uSun;
@@ -282,73 +282,64 @@ void impacts(vec2 qa, vec2 cell, float life, float rMax, uint layer, float p, fl
   takeDrop(clamp((rd - length(dl)) * pxM + 0.5, 0.0, 1.0) * out1, dl.x * ax + dl.y * ay, rd);
 }
 
-// The fine drops: about a millimetre across and by the hundred, which make the look of a wet windscreen together. Each
-// is a wide-angle lens that shows mostly the sky, so they are bright grains over trees and ground and vanish against
-// the sky. One per cell and cycle; its cover keeps the drop's area where it is smaller than a pixel, so the grain does
-// not shimmer. push: how far along the flow it creeps within its cell in its life.
+// Streaming drops: one that has grown past uCrit starts from where it sat, takes up every drop in its path, so grows and
+// widens its track as it goes, and does not stop before the edge of the glass. Columns along the flow; the drops of a
+// column follow each other at the grain phase times k (cells of the phase's wrap times k / STREAMS), each from its own
+// starting point. wiped: 1 just behind the drop, down to 0 where the track has filled again.
+float wiped = 0.0;
+float stream = 0.0;
+float streamKey = 0.0;
+const float STREAMS = 8.0;
+void streams(vec2 qc, float cw, float k, uint layer, float density, float pxM) {
+  float ci = floor(qc.x / cw);
+  vec4 hc = hash4(ivec2(int(ci), 9), layer, 0u);
+  float cl = ${GRAIN_WRAP_M.toFixed(8)} * k / STREAMS;
+  float g = (qc.y - k * uGrainPhase) / cl + hc.x * STREAMS;
+  float id = floor(g);
+  vec4 e = hash4(ivec2(int(ci), int(id - STREAMS * floor(id / STREAMS))), layer, 1u);
+  if (e.x >= density) return;
+  float here = present(density, e.x);
+  float behind = (0.985 - fract(g)) * cl;
+  float start = mix(-0.7, 0.6, e.y);
+  float gone = qc.y + behind - start;   // how far the drop has come
+  if (gone < 0.0) return;
+  float cx = (ci + 0.3 + 0.4 * e.z) * cw + 0.0005 * sin(qc.y * 90.0 + TAU * hc.y) + 0.00018 * sin(qc.y * 370.0 + TAU * hc.z);
+  float dx = (qc.x - cx) / chartK.x;
+  float from = qc.y - start;            // how far it had come when it passed here
+  if (behind > 0.0 && from > 0.0) {
+    float w = 0.75 * uCrit * min(1.0 + 1.6 * from, 1.7) * (0.85 + 0.3 * e.w) * smoothstep(0.0, 0.006, from);
+    float wp = max(w * pxM, 0.5);
+    float cov = min(1.0, w * pxM / wp) * clamp(wp - abs(dx) * pxM + 0.5, 0.0, 1.0);
+    wiped = max(wiped, cov * here * (1.0 - smoothstep(0.02, 0.42 * cl * (0.6 + 0.8 * hc.w), behind)));
+  }
+  float rp = uCrit * min(1.0 + 1.6 * gone, 1.7) * (0.85 + 0.3 * e.w) * pxM, ep = max(rp, 0.75);
+  float dy = -behind / chartK.y;
+  float cov = min(1.0, rp * rp / (ep * ep)) * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(vec2(dx, dy / 1.35)) * pxM)) * here * smoothstep(0.0, 0.004, gone);
+  if (cov > stream) { stream = cov; streamKey = 0.76 * e.w; }
+}
+
+// Rain splatters into small drops that stick, by the thousand: the mist on the glass. Drops up to uCrit across the
+// radius never move or change; larger ones are gone, streaming. A streaming drop takes up those in its path, and new
+// splatter fills the track again, drop by drop. Each is a wide-angle lens that shows mostly the sky: bright grains over
+// trees and ground that vanish against the sky. The cover keeps the area of a drop smaller than a pixel, so the grain does not
+// shimmer.
 float fine = 0.0;
 float fineKey = 0.0;
 float mist = 0.0;
-void fineDrops(vec2 qc, vec2 cell, uint layer, float density, float rMax, float life, float push, float stretch, float pxM) {
-  vec2 g = qc / cell;
-  float ci = floor(g.x);
-  g.y += hash4(ivec2(int(ci), 3), layer, 0u).x;
-  ivec2 c = ivec2(int(ci), int(floor(g.y)) & 511);
-  vec4 h = hash4(c, layer, 1u);
-  float cyc = uTime / (life * (0.6 + 0.8 * h.w)) + h.z;
-  vec4 e = hash4(c, layer, uint(int(floor(cyc)) & 4095) + 2u);
-  if (e.x >= density) return;
-  float age = fract(cyc);
-  float r = rMax * (0.45 + 0.55 * e.y * e.y);
-  vec2 f = vec2(fract(g.x), fract(g.y));
-  vec2 ctr = vec2(0.2 + 0.6 * e.z, 0.2 + 0.6 * mix(e.w, 0.4 * e.w + 0.6 * age * age, push));
-  vec2 d = chartM((f - ctr) * cell);
-  d.y /= 1.0 + stretch * uAirShare * h.y;
-  float rp = r * pxM;
-  float ep = max(rp, 0.75);
-  float a = min(1.0, rp * rp / (ep * ep));
-  float cov = a * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(d) * pxM)) * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.8, 1.0, age)) * present(density, e.x);
-  if (cov > fine) { fine = cov; fineKey = h.x; }
-}
-
-// Tracks: a drop lands, runs a short way up the glass and stops, wiping the mist from its path; the path, fixed on the
-// glass, mists over again. One per cell and cycle. The cycle is counted in the grain phase (n of them in its wrap), so
-// more air runs the drops faster.
-float wiped = 0.0;
-void tracks(vec2 qc, vec2 cell, uint layer, float density, float w0, float pxM) {
-  float ci = floor(qc.x / cell.x);
-  float gl = qc.y / cell.y + hash4(ivec2(int(ci), 9), layer, 0u).x;
-  ivec2 c = ivec2(int(ci), int(floor(gl)));
-  vec4 h = hash4(c, layer, 1u);
-  float n = 14.0 + floor(9.0 * h.w);
-  float cyc = uGrainPhase * n / ${GRAIN_WRAP_M.toFixed(8)} + h.z;
-  float ix = floor(cyc);
-  vec4 e = hash4(c, layer, uint(int(ix - n * floor(ix / n))) + 2u);
-  if (e.x >= density) return;
-  float here = present(density, e.x);
-  float t = fract(cyc);
-  vec2 pos = vec2(fract(qc.x / cell.x), fract(gl)) * cell;
-  float len = cell.y * (0.3 + 0.5 * e.y) * mix(0.5, 1.0, uAirShare);
-  float y0 = cell.y * 0.05 + (cell.y * 0.88 - len) * e.w;
-  float cx = cell.x * (0.25 + 0.5 * e.z) + 0.0004 * sin(pos.y * 130.0 + TAU * h.x) + 0.00016 * sin(pos.y * 390.0 + TAU * h.y);
-  float k = clamp(t / 0.2, 0.0, 1.0);
-  float head = y0 + len * k * (2.0 - k);
-  vec2 d = chartM(vec2(pos.x - cx, 0.0));
-  float dy = (pos.y - head) / chartK.y;
-  float s = (pos.y - y0) / len;
-  if (s > 0.0 && pos.y < head) {
-    float tp = 0.2 * (1.0 - sqrt(max(0.0, 1.0 - s)));
-    float w = w0 * (0.7 + 0.6 * h.y) * smoothstep(0.0, 0.15, s) * (0.85 + 0.15 * sin(pos.y * 700.0 + TAU * e.z));
-    // Thinner than a pixel it keeps its area.
-    float wp = max(w * pxM, 0.5);
-    float cov = min(1.0, w * pxM / wp) * clamp(wp - abs(d.x) * pxM + 0.5, 0.0, 1.0);
-    wiped = max(wiped, cov * here * (1.0 - smoothstep(0.25, 1.0, (t - tp) / (1.0 - tp))));
-  }
-  // The drop at its head: most are spent in the track and hardly show, a few stay as bright drops where they stop.
-  float left = smoothstep(0.55, 1.0, fract(h.w * 7.0 + e.y));
-  float rp = w0 * (0.8 + 0.7 * left) * pxM, ep = max(rp, 0.75);
-  float cov = min(1.0, rp * rp / (ep * ep)) * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(vec2(d.x, dy / 1.3)) * pxM)) * here * mix(0.22, 0.9, left) * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(mix(0.15, 0.4, left), mix(0.4, 0.9, left), t));
-  if (cov > fine) { fine = cov; fineKey = 0.76 * h.x; }
+void stuck(vec2 q, float cell, uint layer, float density, float rMax, float pxM) {
+  vec2 g = q / cell;
+  ivec2 c = ivec2(floor(g));
+  vec4 h = hash4(c, layer, 0u);
+  if (h.x >= density) return;
+  vec4 e = hash4(c, layer, 1u);
+  float r = rMax * (0.45 + 0.55 * e.x * e.x);
+  // Over the critical size it has gone; in a track it is back once enough has fallen.
+  float seat = (1.0 - smoothstep(0.92, 1.0, r / uCrit)) * smoothstep(e.y - 0.08, e.y, 1.0 - 1.08 * wiped);
+  if (seat <= 0.0) return;
+  vec2 d = chartM((fract(g) - (0.25 + 0.5 * h.yz)) * cell);
+  float rp = r * pxM, ep = max(rp, 0.75);
+  float cov = min(1.0, rp * rp / (ep * ep)) * (1.0 - smoothstep(ep - 0.5, ep + 0.6, length(d) * pxM)) * present(density, h.x) * seat;
+  if (cov > fine) { fine = cov; fineKey = h.w; }
 }
 
 // Value noise with its gradient (x: value, yz: gradient per cell), repeating after wrapY cells in y.
@@ -514,7 +505,7 @@ void main() {
       shadow = max(glassEnds(vUv - uvUp * ${SHADOW_SILL_M.toFixed(3)}, suv - scrUp * ${SHADOW_SILL_M.toFixed(3)}, vViewZ),
                    max(glassEnds(vUv - uvRight * m, suv - scrRight * m, vViewZ), glassEnds(vUv + uvRight * m, suv + scrRight * m, vViewZ)));
     }
-    // The sitting drops give way to sliding ones already in an idling engine's slipstream.
+    // The large sitting drops give way to the streams already in an idling engine's slipstream.
     float still = max(1.0 - smoothstep(0.02, 0.15, uAirShare), 0.85 * shadow);
     // Runners (parked and slow): a heavy drop sliding down a path fixed on the glass, taking up the beads in its way.
     // The glass behind it is clear and beads over again along the cell. Gravity chart.
@@ -558,31 +549,23 @@ void main() {
     beads(qg + 0.37, 0.0075, 2u, uWet * 0.45 * seat, pxM);
     if (uAirShare > 0.0) beads(qg + 0.71, 0.004, 12u, uWet * ${BEAD_FLYING_SHARE.toFixed(2)} * uAirShare, pxM);
     setChart(gBa, gAa, Nw);
-    // The fine drops: two sizes that sit and creep, and one that slides with the flow.
-    // Patchy, not evenly strewn.
-    float many = uWet * (0.3 + 0.9 * sqrt(uRain)) * (0.85 + 0.35 * sin(qa.x * 31.0 + 3.0 * sin(qa.y * 17.0)) * sin(qa.y * 23.0 + 2.0 * sin(qa.x * 13.0)));
-    float live = mix(7.0, 4.0, uAirShare);
-    // Sliding drops are the most of them in an idling engine's slipstream; more air leaves the drops of the tracks.
-    float sit = 1.0 - 0.8 * smoothstep(0.0, 0.15, uAirShare);
-    float sliding = smoothstep(0.0, 0.15, uAirShare) * (1.0 - smoothstep(0.2, 0.6, uAirShare));
-    fineDrops(qa, vec2(0.0024, 0.0034), 21u, 0.95 * many * sit, 0.0009, live, uAirShare, 1.3, pxM);
-    fineDrops(qa + vec2(0.23, 0.11), vec2(0.0046, ${(RUN_WRAP_M / 512).toFixed(6)}), 22u, 0.95 * many * sit, 0.0012, 1.4 * live, uAirShare, 1.3, pxM);
-    if (sliding > 0.0) {
-      fineDrops(vec2(qa.x + 0.47, qa.y - uGrainPhase), vec2(0.0042, ${(GRAIN_WRAP_M / 512).toFixed(8)}), 23u, 1.3 * many * sliding, 0.0012, 2.0 * live, 0.0, 2.2, pxM);
-      fineDrops(vec2(qa.x + 0.19, qa.y - 0.6 * uGrainPhase), vec2(0.0034, ${(GRAIN_WRAP_M * 0.6 / 512).toFixed(8)}), 25u, 1.3 * many * sliding, 0.001, 2.0 * live, 0.0, 1.6, pxM);
-      // A few larger beads among them.
-      beads(vec2(qa.x + 0.61, qa.y - uGrainPhase), ${(RUN_WRAP_M / 512).toFixed(8)}, 26u, 0.07 * uWet * sliding * (1.0 - 0.8 * uAirShare), pxM);
+    float moved = smoothstep(0.02, 0.15, uAirShare);
+    float fall = uWet * (0.45 + 0.55 * sqrt(uRain));
+    setChart(gBa, gAa, Nw);
+    if (moved > 0.0) {
+      float run = fall * moved * mix(0.45, 1.25, uAirShare);
+      streams(qa, 0.0052, 1.0, 30u, run, pxM);
+      streams(qa + vec2(0.37, 0.05), 0.0061, 0.75, 33u, run, pxM);
+      streams(qa + vec2(0.23, 0.11), 0.0073, 1.25, 31u, run, pxM);
+      streams(qa + vec2(0.57, 0.31), 0.0097, 0.875, 32u, 0.8 * run, pxM);
     }
-    // Mist: the finest spray, a pale mottled veil fixed on the glass; how much depends on the rain, not on the air.
-    vec2 qf = vec2(P.x + 0.5 * P.z, P.y - 0.6 * P.z), qm1 = qf / 0.0045, qm2 = qf / 0.0017;
-    float mottle = (noiseG(qm1, 4096, 27u).x - 0.5) * smoothstep(0.4, 1.0, 0.0045 * pxM) + 0.9 * (noiseG(qm2 + 3.7, 4096, 28u).x - 0.5) * smoothstep(0.4, 1.0, 0.0017 * pxM);
-    mist = uWet * (0.55 + 0.45 * sqrt(uRain)) * (1.0 + 0.9 * mottle);
-    if (uAirShare > 0.0) {
-      float run = uWet * smoothstep(0.02, 0.2, uAirShare) * (0.35 + 0.65 * sqrt(uRain));
-      tracks(qa, vec2(0.0037, 0.028), 30u, run, 0.0006, pxM);
-      tracks(qa + vec2(0.23, 0.11), vec2(0.0049, 0.041), 31u, run, 0.0007, pxM);
-      tracks(qa + vec2(0.57, 0.31), vec2(0.0083, 0.062), 32u, 0.7 * run, 0.0009, pxM);
-    }
+    setChart(gBg, gAg, Nw);
+    stuck(qg, 0.0012, 21u, 0.98 * fall, 0.0006, pxM);
+    stuck(qg + 0.23, 0.0021, 22u, 0.98 * fall, 0.00095, pxM);
+    stuck(qg + 0.41, 0.0034, 23u, 0.95 * fall, 0.0016, pxM);
+    mist = fall;
+    setChart(gBa, gAa, Nw);
+    if (stream > fine) { fine = stream; fineKey = streamKey; }
     // Impacts: small and many, middling, and the fat drops of heavy rain.
     float hit = uWet * mix(0.35, 0.15, uAirShare);
     impacts(qa, vec2(0.007, 0.05), 0.4, 0.0011, 13u, hit * (0.2 + 0.8 * uRain), pxM);
@@ -813,7 +796,7 @@ void main() {
       col = sum / 10.0;
     } else if (rillCover > 0.0) col = sceneAt(at, suv);
     col *= 1.0 + sheetShade * (1.0 - hole);
-    // The fine drops show the scene well above (most) or below them.
+    // The stuck and streaming drops show the scene well above (most) or below them.
     if (fine > 0.0 || mist > 0.0) {
       vec3 wu = -uGravity;
       vec2 su = dot(wu, wx) * wetRight + dot(wu, wy) * wetUp;
@@ -833,7 +816,7 @@ void main() {
       // The mist: a veil of the light of the low sky, so it hardly shows against the sky, wiped along the tracks; the
       // water left in a track darkens it a little against the ground.
       float overGround = clamp(dot(uVeil - scene.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(uVeil, vec3(0.2126, 0.7152, 0.0722)), 1e-9), 0.0, 1.0);
-      col *= 1.0 - 0.38 * overGround * wiped * (1.0 - hole);
+      col *= 1.0 - 0.3 * overGround * wiped * (1.0 - hole);
       col = mix(col, uVeil, ${MIST_VEIL.toFixed(2)} * clamp(mist, 0.0, 1.5) * (1.0 - wiped) * (1.0 - hole));
       // Against the sky a drop hardly shows (owner's video of a C172 landing in rain): those darker than the view
       // behind them are fainter.
@@ -948,6 +931,7 @@ export class WindscreenOverlay implements SceneEffect {
       uTime: { value: 0 },
       uRunPhase: { value: 0 },
       uGrainPhase: { value: 0 },
+      uCrit: { value: 0.004 },
       uAmbient: { value: this.ambient },
       uVeil: { value: this.veil },
       uSun: { value: this.sun },
@@ -1157,6 +1141,7 @@ export class WindscreenOverlay implements SceneEffect {
     u.uTime.value = w.time;
     u.uRunPhase.value = w.runPhaseM;
     u.uGrainPhase.value = w.grainPhaseM;
+    u.uCrit.value = w.critM;
     this.updateLight(renderer, ctx);
     this.updateCracks(ctx.weatherFx?.damage, root);
   }

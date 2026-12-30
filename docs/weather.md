@@ -148,16 +148,15 @@ effects use (`src/render/weather/`, `src/render/post/PostPipeline.ts`).
     which follows the snow level up with `SLUSH_RISE_S` 20 s and melts with `SLUSH_MELT_PARKED_S` 400 s parked to
     `SLUSH_BLOW_FLYING_S` 4 s at speed; hail strikes per m^2 and s as two parts, the number density times the mean
     stone's fall speed and times the airspeed. Layers on hashed grids on the glass:
-    - fine drops, which make the look: about 1 mm across by the hundred, four layers that sit, creep or slide with the
-      airflow (the sliding ones faster with more air over the glass, `grainSpeedMs`, held below `GRAIN_TOP_MS` 0.3 m/s). Each shows a wide view of the scene above it (most) or below, so they are bright grains over trees and
-      ground and hardly show against the sky (after the owner's video of a C172 landing in rain);
-    - mist: the finest spray, a pale mottled veil fixed on the glass (`MIST_VEIL` 0.3 of the view at full rain) in the light
-      of the low sky, so it hardly shows against the sky; it depends on the rain, not on the air speed;
-    - tracks: drops that land, run a short way up the glass (faster with more air) and stop. Each wipes the mist from its
-      path, which stays where it is, thin and dark over the ground, and mists over again; a few stay as bright drops
-      (after a close-up of the owner's landing video). They take over from the sliding fine drops above idle power;
+    - stuck drops, the mist on the glass: rain splatters into small drops by the thousand that never move. Each shows a wide
+      view of the scene above it (most) or below, so they are bright grains over trees and ground and hardly show
+      against the sky; those too small to draw are a thin veil (`MIST_VEIL` 0.2 at full rain) of the low sky's light;
+    - streams: a drop above the critical radius `critRadiusM` (`CRIT_AT_10_M` 1.2 mm at 10 m/s over the glass, falling as
+      1/V within `CRIT_RANGE_M` 0.7 to 4 mm) runs up the glass, takes up the drops in its path and grows, and does not
+      stop before the edge. Its track stays in place, clear and a little darker, and fills again with new splatter.
+      A drop sticks or streams; none moves at a speed in between (after the owner's landing videos in rain);
     - sitting drops on 3.6 and 7.5 mm grids that grow over their life (about `DROP_LIFE_S` 22 s) and give way in the least
-      slipstream to the sliding fine drops and a few beads driven with them; sitting drops stay in the aerodynamic
+      slipstream to the stuck drops and the streams; sitting drops stay in the aerodynamic
       shadow: where the window ends within `SHADOW_SILL_M` 25 mm below the pixel or `SHADOW_POST_M` 12 mm to either side;
     - runners, parked without slipstream: heavy drops sliding in stick-slip down paths fixed on the glass, each with a rill behind
       it, taking up the sitting drops in its way; the cleared path beads over again;

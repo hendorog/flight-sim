@@ -85,6 +85,13 @@ describe('windscreen water', () => {
     expect(c172[1]).toBeGreaterThan(2 * c172[0]);
     expect(c172[2]).toBeGreaterThan(c172[1]);
     expect(c172[3]).toBeGreaterThan(c172[2]);
+    // The size above which a drop streams instead of sticking falls with the air over the glass, and an idling engine's
+    // slipstream already moves drops of a size that sits on the glass.
+    const crit = [at(0.5, 0, 1.93), at(0.5, 267, 1.93), at(8, 1900, 1.93)].map((w) => w.critM);
+    report('critical radius, mm', { stopped: crit[0] * 1000, idle: crit[1] * 1000, roll: crit[2] * 1000 });
+    expect(crit[0]).toBeGreaterThan(2 * crit[1]);
+    expect(crit[1]).toBeGreaterThan(crit[2]);
+    expect(crit[1]).toBeLessThan(0.0016);
     expect(at(0.5, 0, 1.93).airShare).toBe(0);
     expect(at(18, 1900, 1.93).airShare).toBeGreaterThan(at(18, 0, 1.93).airShare);
     expect(propWashMs(20, -500, 1.93, 1.225)).toBe(20);

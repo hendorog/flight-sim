@@ -24,6 +24,7 @@
 //   runSpeedMs speed of the moving drops along the glass: RUN_PARKED_MS (gravity) to RUN_PER_TAS x the air speed over the glass x sqrt(airShare)
 //   grainSpeedMs speed of the fine sliding drops: v / (1 + v / GRAIN_TOP_MS) with v = runSpeedMs, so more air always
 //              drives them faster but the eye can still follow them at speed
+//   critM      radius above which the air moves a drop (critRadiusM): the smaller stick, the larger stream
 //   phases     the moving drops' offset along the glass, m, kept below RUN_WRAP_M (fine drops:
 //              GRAIN_WRAP_M), where the shader's pattern repeats
 // Every constant is unconfirmed: look values set for this model, not measured.
@@ -56,6 +57,14 @@ export const HAIL_WET_S = 1.2;
 export const RUN_PARKED_MS = 0.03;
 export const RUN_PER_TAS = 0.02;
 export const GRAIN_TOP_MS = 0.3;
+/**
+ * Radius above which the air moves a drop, m: CRIT_AT_10_M at 10 m/s over the glass (an idling C172), falling as 1/V,
+ * within CRIT_RANGE_M. Smaller drops stick where they are; larger ones stream up the glass and do not stop.
+ */
+export const CRIT_AT_10_M = 0.0012;
+export const CRIT_RANGE_M = [0.0007, 0.004] as const;
+export const critRadiusM = (glassMs: number): number =>
+  Math.min(CRIT_RANGE_M[1], Math.max(CRIT_RANGE_M[0], (CRIT_AT_10_M * 10) / Math.max(glassMs, 0.1)));
 /** Below this the state counts as dry (and is set to 0). */
 export const DRY_EPS = 1e-3;
 /**
@@ -112,6 +121,8 @@ export class WindscreenWater {
   /** Speed, m/s, and offset, m (0 .. GRAIN_WRAP_M), of the fine sliding drops. */
   grainSpeedMs = 0;
   grainPhaseM = 0;
+  /** Radius above which the air moves a drop, m. */
+  critM: number = CRIT_RANGE_M[1];
   /** Seconds of glass time (summed dt), for the shader's drop and splash life cycles; wraps at 4096 s. */
   time = 0;
 
@@ -132,6 +143,7 @@ export class WindscreenWater {
     if (!(dt > 0)) return;
     this.time = (this.time + dt) % 4096;
     this.runPhaseM = (this.runPhaseM + this.runSpeedMs * dt) % RUN_WRAP_M;
+    this.critM = critRadiusM(vg);
     this.grainSpeedMs = this.runSpeedMs / (1 + this.runSpeedMs / GRAIN_TOP_MS);
     this.grainPhaseM = (this.grainPhaseM + this.grainSpeedMs * dt) % GRAIN_WRAP_M;
     const liquid = w.type === 'rain' || w.type === 'drizzle' ? Math.max(0, w.rateMmH) : 0;
