@@ -44,7 +44,8 @@ ${DEPTH_GLSL}
 uniform sampler2D tCurrent;
 uniform sampler2D tHistory;
 uniform sampler2D tDepth;
-uniform sampler2D tLayerDist;  // r: log2(1 + distance to the translucent layer's front)
+uniform sampler2D tLayerDist;  // log2(1 + distance): r to the translucent layer's front, g to the scene behind it
+const float NEAR_LOG = 6.0;    // log2(1 + m) within which a surface is taken as the aircraft's own (about 60 m)
 uniform sampler2D tLayerT;     // a: the layer's transmittance
 uniform float uLayerOn;
 uniform vec3 uLayerDrift;      // the layer's own motion since the previous frame (wind), m
@@ -130,12 +131,19 @@ void main() {
     // between the two by its opacity (the sky taken as 100 km); the opacity ramp keeps thin wisps with the
     // scene behind them. Front and opacity are the nearest and most opaque of the layer texel and its four
     // neighbours (closest-depth dilation): a cloud's outline then moves with the cloud, not with the sky.
-    vec2 lt = 1.0 / vec2(textureSize(tLayerDist, 0));
+    // Beside the aircraft only the texels whose ray ends at a like distance count (one near surface, within NEAR_LOG,
+    // and the view behind it are not mixed): else a strut in rain moved with the rain and broke into beads.
+    ivec2 ls = textureSize(tLayerDist, 0);
+    ivec2 lp = min(ivec2(vUv * vec2(ls)), ls - 1);
+    float own = log2(1.0 + (z > 0.0 ? z * length(view) : 1e7));
     float fr = 1e9, op = 0.0;
     for (int k = 0; k < 5; k++) {
-      vec2 o = k == 0 ? vec2(0.0) : k == 1 ? vec2(lt.x, 0.0) : k == 2 ? vec2(-lt.x, 0.0) : k == 3 ? vec2(0.0, lt.y) : vec2(0.0, -lt.y);
-      float ok = 1.0 - texture2D(tLayerT, vUv + o).a;
-      if (ok > 0.02) fr = min(fr, texture2D(tLayerDist, vUv + o).r);
+      ivec2 o = k == 0 ? ivec2(0) : k == 1 ? ivec2(1, 0) : k == 2 ? ivec2(-1, 0) : k == 3 ? ivec2(0, 1) : ivec2(0, -1);
+      ivec2 q = clamp(lp + o, ivec2(0), ls - 1);
+      vec2 ld = texelFetch(tLayerDist, q, 0).rg;
+      if (abs(ld.g - own) > 1.0 && min(ld.g, own) < NEAR_LOG) continue;
+      float ok = 1.0 - texelFetch(tLayerT, q, 0).a;
+      if (ok > 0.02) fr = min(fr, ld.r);
       op = max(op, ok);
     }
     float front = (exp2(fr) - 1.0) / length(view);

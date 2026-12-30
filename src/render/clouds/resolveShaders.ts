@@ -36,6 +36,9 @@ uniform float uBlend;
 uniform float uClipGamma;
 uniform float uHistoryValid;
 
+// log2(1 + m) of the distance within which a surface is taken as the aircraft's own (about 60 m).
+const float NEAR_LOG = 6.0;
+
 // History fetched with a Catmull-Rom filter (9 bilinear taps, Jimenez 2016) instead of a single bilinear
 // one: re-sampling bilinearly every frame while the view moves blurs the accumulated clouds into fog.
 vec4 historyCatmullRom(vec2 uv) {
@@ -61,26 +64,33 @@ void main() {
   vec4 c = texelFetch(uCurr, px, 0);
   vec4 m1 = c, m2 = c * c;
   vec4 nMin = vec4(1e20), nMax = vec4(-1e20);
-  float front = exp2(texelFetch(uAux, px, 0).r) - 1.0;
+  vec2 a0 = texelFetch(uAux, px, 0).rg;
+  float front = exp2(a0.r) - 1.0;
+  float n = 1.0;
   float fMin = front, fMax = front;
   for (int y = -1; y <= 1; y++)
   for (int x = -1; x <= 1; x++) {
     if (x == 0 && y == 0) continue;
     ivec2 q = clamp(px + ivec2(x, y), ivec2(0), maxPx);
+    vec2 aq = texelFetch(uAux, q, 0).rg;
+    // Only neighbours whose ray ends at a like distance (within a factor of 2): beside the aircraft the box would
+    // else reach to its "no cloud", and the history drags that into the rain or cloud next to it as a bright fringe.
+    if (abs(aq.g - a0.g) > 1.0 && min(aq.g, a0.g) < NEAR_LOG) continue;
     vec4 v = texelFetch(uCurr, q, 0);
+    n += 1.0;
     m1 += v;
     m2 += v * v;
     nMin = min(nMin, v);
     nMax = max(nMax, v);
-    float f = exp2(texelFetch(uAux, q, 0).r) - 1.0;
+    float f = exp2(aq.r) - 1.0;
     fMin = min(fMin, f);
     fMax = max(fMax, f);
   }
   // Isolated single-pixel outliers (a ray that slipped through a dense cloud to the sun, a lone bright
   // sample) are clamped to the range of their neighbours; lines and edges are unaffected.
-  c = clamp(c, nMin, nMax);
-  vec4 mean = m1 / 9.0;
-  vec4 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
+  if (n > 1.5) c = clamp(c, nMin, nMax);
+  vec4 mean = m1 / n;
+  vec4 sigma = sqrt(max(m2 / n - mean * mean, 0.0));
 
   vec4 result = c;
   if (uHistoryValid > 0.5) {
