@@ -2,11 +2,16 @@
 // draws, advanced once per frame from the precipitation at the aircraft and its airspeed. No three.js import, so
 // every number is unit-tested in node (tests/render/windscreenWater.test.ts).
 //
-//   airShare   smoothstep(AIR_SHARE_LO_MS, AIR_SHARE_HI_MS, TAS): 0 parked or slow (drops bead and run down under
+//   airShare   smoothstep(AIR_SHARE_LO_MS, AIR_SHARE_HI_MS, air speed over the glass): 0 parked or slow (drops bead and run down under
 //              gravity), 1 at speed (drops are blown along the glass with the airflow)
 //   wetness    0..1, the share of the glass's drop sites holding a drop. In rain or drizzle it moves toward
 //              rate / (rate + WET_HALF_MMH) with WET_TAU_S; above that level (out of rain, or lighter rain) it falls
 //              with the drying time constant mix(DRY_TAU_PARKED_S, DRY_TAU_FLYING_S, airShare)
+//   intensity  0..1, how hard it rains, for what wetness (which saturates in light rain) cannot show: the rate of
+//              impacts, the size and number of the streaks and the water sheet. rate / (rate + RAIN_HALF_MMH), rising
+//              with WET_TAU_S and falling with the drying time in flight
+//   air speed  over the glass (GlassWeather.glassMs, propWashMs): the true airspeed or, behind a nose propeller, its
+//              slipstream, so the glass clears at the run-up and early in the take-off roll. The hail uses the TAS
 //   snow       0..1, the share of flake sites holding a flake: toward rate / (rate + SNOW_HALF_MMH) with SNOW_TAU_S;
 //              the flakes melt or blow off with mix(SNOW_MELT_PARKED_S, SNOW_BLOW_FLYING_S, airShare)
 //   slush      0..1, the slush the melting flakes leave at the sill: toward the snow level with SLUSH_RISE_S while
@@ -26,7 +31,10 @@ import { hailFallSpeed, hailMeanMm, hailNumberDensity } from '../../physics/weat
 export const AIR_SHARE_LO_MS = 8;
 export const AIR_SHARE_HI_MS = 30;
 export const WET_HALF_MMH = 1.5;
+export const RAIN_HALF_MMH = 12;
 export const WET_TAU_S = 4;
+/** Share of the ideal slipstream speed that reaches the windscreen (the cowling and the swirl take the rest). */
+export const WASH_AT_GLASS = 0.8;
 /** Unconfirmed: a value for a windscreen drying in still air, not measured. */
 export const DRY_TAU_PARKED_S = 600;
 export const DRY_TAU_FLYING_S = 6;
@@ -65,11 +73,25 @@ export interface GlassWeather {
   hailMaxMm: number;
   /** True airspeed, m/s. */
   tasMs: number;
+  /** Air speed over the glass, m/s (propWashMs); absent: the true airspeed. */
+  glassMs?: number;
+}
+
+/**
+ * Air speed over the windscreen behind a nose propeller, m/s: the momentum-theory slipstream sqrt(V^2 + 2 T / (rho A)),
+ * WASH_AT_GLASS of what it adds; the true airspeed with no or reverse thrust.
+ */
+export function propWashMs(tasMs: number, thrustN: number, diameterM: number, rho: number): number {
+  const v = Math.max(0, tasMs);
+  if (!(thrustN > 0) || !(diameterM > 0) || !(rho > 0)) return v;
+  const area = 0.25 * Math.PI * diameterM * diameterM;
+  return v + WASH_AT_GLASS * (Math.sqrt(v * v + (2 * thrustN) / (rho * area)) - v);
 }
 
 export class WindscreenWater {
   airShare = 0;
   wetness = 0;
+  intensity = 0;
   snow = 0;
   slush = 0;
   /** Hail stones striking the glass per m^2 and s: n hypot(v_t, v), and its fall (n v_t) and airspeed (n v) parts. */
@@ -85,9 +107,10 @@ export class WindscreenWater {
   /** Advance by dt (s). */
   update(w: GlassWeather, dt: number): void {
     const v = Math.max(0, w.tasMs);
-    this.airShare = smoothstep(AIR_SHARE_LO_MS, AIR_SHARE_HI_MS, v);
+    const vg = Math.max(0, w.glassMs ?? v);
+    this.airShare = smoothstep(AIR_SHARE_LO_MS, AIR_SHARE_HI_MS, vg);
     const a = this.airShare;
-    this.runSpeedMs = Math.max(RUN_PARKED_MS, RUN_PER_TAS * v * a);
+    this.runSpeedMs = Math.max(RUN_PARKED_MS, RUN_PER_TAS * vg * a);
     if (w.hailMmH > 0 && w.hailMaxMm > 0) {
       const vt = hailFallSpeed(hailMeanMm(w.hailMaxMm));
       const n = hailNumberDensity(w.hailMmH, w.hailMaxMm);
@@ -102,6 +125,8 @@ export class WindscreenWater {
     const wetEq = liquid / (liquid + WET_HALF_MMH);
     const dry = DRY_TAU_PARKED_S + (DRY_TAU_FLYING_S - DRY_TAU_PARKED_S) * a;
     this.wetness = toward(this.wetness, wetEq, this.wetness < wetEq ? WET_TAU_S : dry, dt);
+    const rainEq = liquid / (liquid + RAIN_HALF_MMH);
+    this.intensity = toward(this.intensity, rainEq, this.intensity < rainEq ? WET_TAU_S : DRY_TAU_FLYING_S, dt);
     const snowRate = w.type === 'snow' ? Math.max(0, w.rateMmH) : 0;
     const snowEq = snowRate / (snowRate + SNOW_HALF_MMH);
     const melt = SNOW_MELT_PARKED_S + (SNOW_BLOW_FLYING_S - SNOW_MELT_PARKED_S) * a;
@@ -112,6 +137,7 @@ export class WindscreenWater {
       if (this.slush < DRY_EPS && this.snow === 0) this.slush = 0;
     }
     if (this.wetness < DRY_EPS && wetEq === 0) this.wetness = 0;
+    if (this.intensity < DRY_EPS && rainEq === 0) this.intensity = 0;
     if (this.snow < DRY_EPS && snowEq === 0) this.snow = 0;
   }
 
@@ -122,7 +148,7 @@ export class WindscreenWater {
 
   /** A new flight or a cut to a dry glass. */
   reset(): void {
-    this.wetness = this.snow = this.slush = this.hailPerM2s = this.hailFallPerM2s = this.hailAirPerM2s = 0;
+    this.wetness = this.intensity = this.snow = this.slush = this.hailPerM2s = this.hailFallPerM2s = this.hailAirPerM2s = 0;
     this.runPhaseM = 0;
   }
 }
